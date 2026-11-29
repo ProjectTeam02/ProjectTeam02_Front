@@ -1,84 +1,155 @@
-/** 진행도와 단계 잠금은 선택한 주제의 서버 응답으로 표시합니다. */
+/** 지역별 단계와 진행도를 보여 주고 서버가 잠금을 해제한 학습으로 연결합니다. */
+import { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ImageBackground, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Screen from '../../components/ui/Screen';
-import { Body, Empty, Heading, Notice, Row } from '../../components/ui/Primitives';
+import { Body, Empty, Heading, Notice } from '../../components/ui/Primitives';
 import { ApiStatus } from '../../components/ui/ApiStatus';
 import LerenButton from '../../components/common/LerenButton';
-import { stageBackground } from '../../constants/stageImages';
+import StageRegionMap from '../../components/game/StageRegionMap';
+import { getStageTheme } from '../../constants/stageImages';
+import {
+  canOpenStage, getStagePages, getStageProgress, getStageState, stagePage, stageTitle,
+} from '../../constants/regionStageLayout';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { useLearningQuery } from '../../hooks/useLearningQuery';
 import { isLearningId, LEARNING_PATHS, stagesDecoder, type Stage } from '../../services/learningApi';
 
-// 13-S0~S5 배경의 첫 카드부터 보스까지, 366 × 447 그림 안에서의 세로 위치입니다.
-const labelTops = [85, 151, 218, 285, 356];
-const openLesson = (stage: Stage) => router.push({ pathname: '/lesson', params: { stageId: stage.stageId } });
+function openLesson(stage: Stage) {
+  if (canOpenStage(stage)) router.push({ pathname: '/lesson', params: { stageId: stage.stageId } });
+}
+
+function returnToMap() {
+  router.dismissTo('/explore');
+}
+
+const stateText = { locked: '잠김', available: '도전 가능', inProgress: '이어서 학습', passed: '완료 · 다시 보기' } as const;
 
 export default function StageStepsScreen() {
   const { topicId } = useLocalSearchParams<{ topicId?: string }>();
   const stages = useLearningQuery(isLearningId(topicId) ? LEARNING_PATHS.stages(topicId) : null, stagesDecoder);
   const { fontScale, width } = useWindowDimensions();
-  if (!isLearningId(topicId)) return <Screen title="학습 단계" tabs><Empty title="학습 주제를 선택해 주세요" action="경제 탐험 보기" onPress={() => router.replace('/explore')} /></Screen>;
+  const [selection, setSelection] = useState<{ topicId: string; nextId?: string; page: number } | null>(null);
   const topic = stages.data?.topic;
-  const items = [...(stages.data?.items ?? [])].sort((a, b) => a.stageNo - b.stageNo);
-  const done = items.filter(stage => stage.progressStatus === 'PASSED').length;
-  const next = items.find(stage => stage.isUnlocked && stage.progressStatus !== 'PASSED');
-  const artwork = topic && stageBackground(topic.topicNo, done, items.length);
-  // 글자가 커지거나 서버의 단계 수가 다르면 고정된 그림 위에 작은 글씨를 겹치지 않습니다.
-  const overlay = !!artwork && items.length === 5 && fontScale <= 1.15 && width >= 350;
-  const cards = items.map((stage, index) => {
-    const passed = stage.progressStatus === 'PASSED';
-    const active = stage.isUnlocked && !passed;
-    const boss = stage.stageType === 'BOSS';
-    const state = passed ? '완료 · 다시 보기' : active ? stage.progressStatus === 'IN_PROGRESS' ? '이어서 학습' : '도전 가능' : '잠김';
-    return <Pressable key={stage.stageId} accessibilityRole="button" accessibilityState={{ disabled: !stage.isUnlocked }}
-      disabled={!stage.isUnlocked} onPress={() => openLesson(stage)}
-      accessibilityLabel={`${stage.stageNo}단계 · ${stage.title} · ${state}. ${stage.description ?? ''}`}
-      style={[s.card, overlay && s.overlayCard, overlay && { top: `${labelTops[index] / 447 * 100}%` }, active && s.active, boss && s.boss, boss && passed && s.cleared]}>
-      <Text style={[s.meta, passed && s.passed, active && s.white, boss && s.gold]}>{stage.stageNo}단계 · {boss && !passed ? 'BOSS · ' : ''}{passed && overlay ? '완료' : state}</Text>
-      <Text style={[s.name, (active || boss) && s.white]}>{stage.title}</Text>
-      {!overlay && stage.description && <Text style={[s.meta, (active || boss) && s.white]}>{stage.description}</Text>}
+  const { ordered: items, done, next, bossPassed } = getStageProgress(stages.data?.items ?? []);
+  const theme = topic && getStageTheme(topic.topicNo);
+  const description = theme?.description ?? topic?.description;
+  const completed = items.length > 0 && done === items.length;
+  const regionComplete = completed || bossPassed;
+
+  // 작은 화면과 큰 글꼴에서도 카드가 잘리지 않도록 동일한 단계의 목록을 제공합니다.
+  const illustrated = !!theme && items.length > 0 && width >= 350 && fontScale <= 1.15;
+  const pages = illustrated ? getStagePages(items) : [];
+  const defaultPage = next || regionComplete ? stagePage(pages, next?.stageId) : 0;
+  // 최신 진행 단계가 바뀌면 수동으로 골랐던 구간보다 서버의 다음 단계를 우선합니다.
+  const page = selection && selection.topicId === topic?.topicId && selection.nextId === next?.stageId
+    ? Math.min(selection.page, Math.max(0, pages.length - 1)) : defaultPage;
+  const choosePage = (value: number) => { if (topic) setSelection({ topicId: topic.topicId, nextId: next?.stageId, page: value }); };
+
+  if (!isLearningId(topicId)) return <Screen title="학습 단계" tabs><Empty title="학습 주제를 선택해 주세요" action="경제 탐험 보기" onPress={returnToMap} /></Screen>;
+  const nextTitle = next ? stageTitle(next, theme?.bossTitle) : '';
+  const bossNext = next?.stageType === 'BOSS';
+  const resume = next?.progressStatus === 'IN_PROGRESS';
+  const startLabel = illustrated
+    ? bossNext ? (resume ? '보스 이어하기' : '보스 도전하기') : (resume ? '학습 이어하기' : '학습 시작하기')
+    : nextTitle + (bossNext ? ' 도전하기' : ' 학습하기');
+  const actionStyle = illustrated ? s.illustratedAction : undefined;
+  const action = next ? <LerenButton title={startLabel} onPress={() => openLesson(next)} style={actionStyle} />
+    : regionComplete ? <LerenButton title={illustrated ? '경제 대륙 지도로 돌아가기' : '다른 지역 탐험하기'} onPress={returnToMap} style={actionStyle} /> : undefined;
+
+  const cards = !illustrated && items.map(stage => {
+    const state = getStageState(stage);
+    const open = canOpenStage(stage);
+    const title = stageTitle(stage, theme?.bossTitle);
+    return <Pressable key={stage.stageId} accessibilityRole="button" accessibilityState={{ disabled: !open }} disabled={!open}
+      onPress={() => openLesson(stage)} accessibilityLabel={`${stage.stageNo}단계 ${title}, ${stateText[state]}`} style={[s.listCard, state === 'passed' && s.listPassed, (state === 'available' || state === 'inProgress') && s.listActive]}>
+      <Text style={s.listMeta}>{stage.stageNo}단계{stage.stageType === 'BOSS' ? ' · BOSS' : ''} · {stateText[state]}</Text>
+      <Text style={s.listTitle}>{title}</Text>
+      {!!stage.description && <Body muted>{stage.description}</Body>}
     </Pressable>;
   });
-  const action = next ? <LerenButton title={next.title + ' 학습하기'} onPress={() => openLesson(next)} />
-    : done === items.length ? <LerenButton title="다른 지역 탐험하기" onPress={() => router.replace('/explore')} /> : null;
-  return <Screen title={topic?.title ?? '학습 단계'} illustratedStage={overlay} tabs footer={overlay ? action : undefined}
-    right={stages.status === 'success' && items.length > 0 && <ApiStatus resource={stages} label="학습 단계" />}>
+
+  const title = topic && illustrated ? `지역 ${String(topic.topicNo).padStart(2, '0')} · ${topic.title}` : topic?.title ?? '학습 단계';
+
+  return <Screen title={title} illustratedStage={illustrated} tabs onBack={illustrated ? returnToMap : undefined} footer={illustrated ? action : undefined}>
     {(stages.status !== 'success' || !items.length) && <ApiStatus resource={stages} label="학습 단계" empty={items.length === 0} />}
     {topic && items.length > 0 && <>
-      <View style={overlay ? s.illustratedIntro : s.standardIntro}>
-        <Row style={[s.summary, overlay && s.illustratedTitle]}><Heading>스테이지 진행도</Heading><Text style={s.badge}>{done} / {items.length} 완료</Text></Row>
-        {!!topic.description && <Body muted style={overlay ? s.illustratedDescription : undefined}>{topic.description}</Body>}
-        <Row style={overlay ? s.illustratedProgress : undefined}>{items.map(stage => <View key={stage.stageId} style={[s.segment, stage.progressStatus === 'PASSED' && s.filled]} />)}</Row>
+      <View style={[s.intro, illustrated && s.themeIntro]}>
+        <View style={[s.introRow, illustrated && s.themeIntroRow]}>
+          {theme && <Image source={theme.icon} style={[s.icon, illustrated && s.themeIcon]} accessible={false} />}
+          <View style={s.introText}>
+            <Text style={[s.heading, illustrated && s.themeHeading]}>{theme?.title ?? '스테이지 진행도'}</Text>
+            {!!description && <Text style={[s.description, illustrated && s.themeDescription]}>{description}</Text>}
+          </View>
+          <Text style={[s.badge, illustrated && [s.themeBadge, {
+            color: regionComplete ? '#19663E' : theme?.accent,
+            backgroundColor: regionComplete ? '#EEF9EF' : theme?.surface,
+          }]]}>{done} / {items.length} 완료</Text>
+        </View>
+        <View style={s.segments}>{items.map(stage => <View key={stage.stageId} style={[s.segment,
+          stage.progressStatus === 'PASSED' && { backgroundColor: theme?.accent ?? COLORS.success },
+        ]} />)}</View>
       </View>
-      {artwork && <ImageBackground source={artwork} imageStyle={s.image} resizeMode="cover" style={[s.art, !overlay && s.banner]}>
-        {overlay && <View style={s.labels}>{cards}</View>}
-      </ImageBackground>}
-      {!overlay && cards}
-      {next ? <View style={overlay ? s.nextLesson : undefined}><Body muted>다음 학습</Body>
-        {overlay && <Heading>{next.title}</Heading>}</View> : done === items.length
-        ? <Heading>스테이지 완료!</Heading> : <Notice>이전 단계 또는 선수 주제를 먼저 완료해 주세요.</Notice>}
-      {!overlay && action}
+      {illustrated && theme ? <>
+        <StageRegionMap topicNo={topic.topicNo} theme={theme} stages={pages[page] ?? []} onOpen={openLesson} />
+        {pages.length > 1 && <View style={s.pager}>
+          <Pressable accessibilityRole="button" accessibilityLabel="이전 구간" accessibilityState={{ disabled: page === 0 }} disabled={page === 0} onPress={() => choosePage(page - 1)} style={s.pagerButton}>
+            <Ionicons name="chevron-back" size={18} color={page === 0 ? COLORS.muted : COLORS.primary} />
+          </Pressable>
+          <Text style={s.pagerText}>탐험 구간 {page + 1} / {pages.length} · 전체 {items.length}단계</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="다음 구간" accessibilityState={{ disabled: page >= pages.length - 1 }} disabled={page >= pages.length - 1} onPress={() => choosePage(page + 1)} style={s.pagerButton}>
+            <Ionicons name="chevron-forward" size={18} color={page >= pages.length - 1 ? COLORS.muted : COLORS.primary} />
+          </Pressable>
+        </View>}
+      </> : cards}
+      {next ? <View style={[s.next, illustrated && s.themeNotice]}>
+        <Text style={s.nextLabel}>{illustrated && bossNext ? '마지막 보스' : '다음 학습'}</Text>
+        <Text style={s.nextTitle}>{nextTitle}</Text>
+      </View> : regionComplete ? (
+        illustrated ? <View style={[s.next, s.themeNotice, s.completeNotice]}>
+          <Text style={[s.nextLabel, s.completeLabel]}>스테이지 완료!</Text>
+          <Text style={s.completeText}>{completed ? '이 지역의 학습을 모두 마쳤어요.' : '이 지역의 보스를 통과했어요.'}</Text>
+        </View> : <View>
+          <Heading>스테이지 완료!</Heading>
+          {theme && <Body muted>{completed ? `${topic.title}의 모든 학습을 마쳤어요!` : '이 지역의 보스를 통과했어요.'}</Body>}
+        </View>
+      ) : <Notice>이전 단계 또는 선수 주제를 먼저 완료해 주세요.</Notice>}
+      {!illustrated && action}
     </>}
   </Screen>;
 }
+
 const s = StyleSheet.create({
-  standardIntro: { gap: 12 },
-  illustratedIntro: { marginHorizontal: 6, gap: 2 },
-  illustratedTitle: { minHeight: 42 },
-  illustratedDescription: { minHeight: 25 },
-  illustratedProgress: { marginTop: 9, gap: 6 },
-  nextLesson: { minHeight: 70, marginHorizontal: 6, gap: 2 },
-  summary: { justifyContent: 'space-between', flexWrap: 'wrap' },
-  badge: { ...TYPOGRAPHY.label, color: COLORS.success, backgroundColor: COLORS.successBg, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 3 },
-  segment: { flex: 1, height: 6, borderRadius: 4, backgroundColor: COLORS.disabled }, filled: { backgroundColor: COLORS.success },
-  image: { width: '100%', height: '100%' },
-  art: { width: '100%', aspectRatio: 366 / 447, overflow: 'hidden', borderRadius: 12 }, banner: { aspectRatio: 2 },
-  labels: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  overlayCard: { position: 'absolute', right: '2.19%', width: '45.90%', height: '13.2%' },
-  card: { borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, paddingVertical: 5, paddingHorizontal: 10, backgroundColor: COLORS.surface, minHeight: 44, justifyContent: 'center' },
-  active: { backgroundColor: COLORS.primary }, boss: { backgroundColor: '#302D61' },
-  cleared: { borderColor: '#FFCC64', borderWidth: 2 },
-  name: { ...TYPOGRAPHY.label, color: COLORS.ink }, meta: { ...TYPOGRAPHY.small, color: COLORS.muted },
-  passed: { color: COLORS.success }, white: { color: COLORS.surface }, gold: { color: '#FFE28B' },
+  intro: { gap: 10 },
+  themeIntro: { gap: 6, marginHorizontal: 4 },
+  introRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  themeIntroRow: { minHeight: 54, alignItems: 'flex-start', gap: 12 },
+  icon: { width: 51, height: 51, borderRadius: 12 },
+  themeIcon: { width: 48, height: 48, borderRadius: 11, marginTop: 4 },
+  introText: { flex: 1, minWidth: 0 },
+  heading: { ...TYPOGRAPHY.heading, color: COLORS.ink },
+  themeHeading: { ...TYPOGRAPHY.title, fontSize: 25, lineHeight: 32, color: '#131E46', paddingRight: 84 },
+  description: { fontSize: 11, lineHeight: 15, color: COLORS.muted },
+  themeDescription: { ...TYPOGRAPHY.micro, fontSize: 12, lineHeight: 17, marginTop: 2, color: '#515475' },
+  badge: { ...TYPOGRAPHY.label, fontSize: 11, lineHeight: 16, color: '#087B33', backgroundColor: '#CFF4DA', borderRadius: 13, paddingHorizontal: 8, paddingVertical: 5 },
+  themeBadge: { position: 'absolute', top: 3, right: 0, minWidth: 84, textAlign: 'center' },
+  illustratedAction: { minHeight: 50, backgroundColor: '#213B80', borderRadius: 14 },
+  segments: { flexDirection: 'row', gap: 5 },
+  segment: { flex: 1, height: 6, borderRadius: 3, backgroundColor: COLORS.line },
+  pager: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pagerButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  pagerText: { ...TYPOGRAPHY.micro, color: COLORS.primary },
+  next: { gap: 3 },
+  themeNotice: { minHeight: 70, marginHorizontal: 4, paddingHorizontal: 12, paddingVertical: 8, justifyContent: 'center', borderRadius: 13, borderWidth: 1, borderColor: COLORS.line, backgroundColor: '#F4F7FD' },
+  nextLabel: { ...TYPOGRAPHY.label, fontSize: 12, lineHeight: 17, color: '#1F459A' },
+  nextTitle: { ...TYPOGRAPHY.heading, fontSize: 17, lineHeight: 24, color: '#131E46' },
+  completeNotice: { borderColor: '#BCDCC6', backgroundColor: '#EEF9EF' },
+  completeLabel: { color: '#19663E' },
+  completeText: { ...TYPOGRAPHY.label, fontSize: 15, lineHeight: 22, color: '#131E46' },
+  listCard: { borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 12, backgroundColor: COLORS.surface, gap: 4 },
+  listPassed: { backgroundColor: COLORS.successBg },
+  listActive: { borderColor: COLORS.primary, backgroundColor: COLORS.soft },
+  listMeta: { ...TYPOGRAPHY.small, color: COLORS.muted },
+  listTitle: { ...TYPOGRAPHY.label, color: COLORS.ink },
 });

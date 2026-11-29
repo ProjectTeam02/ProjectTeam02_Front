@@ -1,21 +1,19 @@
 /**
- * Figma 13-01~13-03 경제 대륙 지도.
- *
- * - 9개 섬/점선/이름표가 포함된 최종 지도를 내부 ScrollView에 표시한다.
- * - 고정된 543px 대신 flex:1을 사용해 버튼이 빠진 만큼 스크롤 화면을 늘린다.
- * - 섬 9개는 API 데이터 유무와 관계없이 항상 보인다.
- * - 잠금/도전 가능/완료 배지는 GET /api/v1/topics/:topicId/stages의 실제 상태로만 결정한다.
- * - 새 지도 원본에는 상태 배지가 없으므로 모든 지역에 서버 상태 배지를 그린다.
- * - 화면에 다시 진입하면 useLearningQuery가 서버 상태를 새로 조회한다.
- * - 기존 Screen 헤더/하단 탭, /steps 라우트 및 학습 로직을 변경하지 않는다.
+ * Figma 13번 경제 대륙 지도입니다. 섬 위치는 원본 삽화 좌표를 사용하고,
+ * 도전 가능·잠금·완료 표시는 API가 내려주는 진행도에서 결정합니다.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
-import {Image,Pressable, ScrollView,StyleSheet,Text,View,type LayoutChangeEvent,type ScrollViewInstance,} from 'react-native';
+import { Check, LockKeyhole, Play } from 'lucide-react-native';
+import {
+  Image, Pressable, ScrollView, StyleSheet, Text, View,
+  type LayoutChangeEvent, type ScrollViewInstance,
+} from 'react-native';
 import Screen from '../../components/ui/Screen';
-import RegionInfoDialog from '../../components/game/RegionInfoDialog';
+import RegionInfoDialog, { type RegionDialogInfo } from '../../components/game/RegionInfoDialog';
 import { ApiStatus } from '../../components/ui/ApiStatus';
-import { mapArtwork, mapBadges } from '../../constants/mapAssets';
+import { mapArtwork } from '../../constants/mapAssets';
+import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import {
   MAP_BASE_HEIGHT,
   MAP_BASE_WIDTH,
@@ -43,7 +41,17 @@ type RegionStatus =
   | 'complete'
   | 'unavailable'
   | 'error';
-type DialogInfo = { title: string; introduction: string; detail: string };
+// Figma 기준 너비 366에서 배지의 아이콘과 한글 문구를 같은 비율로 배치합니다.
+const DESIGN_MAP_WIDTH = 366;
+const MAP_BADGES_BY_STATUS = {
+  locked: { label: '잠김', width: 60, color: '#302B40', Icon: LockKeyhole },
+  available: { label: '도전 가능', width: 86, color: '#175ABB', Icon: Play },
+  in_progress: { label: '진행 중', width: 86, color: '#175ABB', Icon: Play },
+  complete: { label: '완료', width: 62, color: '#16663C', Icon: Check },
+  loading: { label: '조회 중', width: 78, color: '#394663', Icon: null },
+  unavailable: { label: '준비 중', width: 78, color: '#394663', Icon: null },
+  error: { label: '재시도', width: 78, color: '#394663', Icon: null },
+} satisfies Record<RegionStatus, { label: string; width: number; color: string; Icon: typeof Check | null }>;
 
 function openTopic(topic: Topic) {
   router.push({ pathname: '/steps', params: { topicId: topic.topicId } });
@@ -65,11 +73,11 @@ function RegionHotspot({
   reloadTopics: () => void;
   scale: number;
   onStatusChange: (number: RegionNumber, status: RegionStatus) => void;
-  onDialog: (info: DialogInfo) => void;
+  onDialog: (info: RegionDialogInfo) => void;
 }) {
   const path = topic ? LEARNING_PATHS.stages(topic.topicId) : null;
   const stages = useLearningQuery(path, stagesDecoder);
-  
+
   const steps = stages.data?.items ?? [];
 
   // 배열 순서가 아닌 stageNo 기준으로 첫 Stage 식별
@@ -112,29 +120,22 @@ function RegionHotspot({
                     : hasProgress
                       ? 'in_progress'
                       : 'available';
-  
 
   useEffect(() => {
     onStatusChange(number, status);
   }, [number, status, onStatusChange]);
 
   const area = MAP_LAYOUT[number];
-  const badge =
-  status === 'complete'
-    ? 'complete'
-    : status === 'available' ||
-        status === 'in_progress'
-      ? 'available'
-      : 'locked';
-  // 확정한 지도에는 배지가 없으므로 1~9번 모두 상태 이미지를 별도로 그립니다.
-  const badgeWidth = badge === 'available' ? 88 : badge === 'complete' ? 65 : 62;
-  const badgeHeight = 25;
-  const badgeTop = (MAP_BADGES[number].y - area.y) * scale;
+  const badge = MAP_BADGES_BY_STATUS[status];
+  const { Icon } = badge;
+  const badgeScale = scale * MAP_BASE_WIDTH / DESIGN_MAP_WIDTH;
+  const badgeWidth = badge.width * badgeScale;
+  const badgeHeight = 23 * badgeScale;
 
   const onPress = () => {
     if (status === 'loading') return;
 
-    // The island's fantasy name is the theme; the subject is the actual learning content.
+    // 잠긴 섬 안내에는 테마명과 실제 학습 주제를 각각 표시합니다.
     const title = MAP_TITLES[number];
     const introduction = `이 섬에서는 ‘${MAP_SUBJECTS[number]}’ 주제를 배워요.`;
 
@@ -145,6 +146,7 @@ function RegionHotspot({
         stages.reload();
       }
       onDialog({
+        kind: 'info',
         title,
         introduction,
         detail: '학습 정보를 불러오지 못했어요. 네트워크 연결을 확인한 뒤 다시 시도해 주세요.',
@@ -154,6 +156,7 @@ function RegionHotspot({
 
     if (status === 'unavailable') {
       onDialog({
+        kind: 'info',
         title,
         introduction,
         detail: '아직 공개된 학습 정보가 없어요. 콘텐츠가 공개되면 입장할 수 있어요.',
@@ -162,14 +165,15 @@ function RegionHotspot({
     }
 
     if (status === 'locked') {
-      const requiredNames = MAP_PREREQUISITES[number].map(n => `‘${MAP_TITLES[n]}’`);
-      const previousNames = requiredNames.join(', ');
+      const previousNames = MAP_PREREQUISITES[number].map(n => `‘${MAP_TITLES[n]}’`).join(', ');
       onDialog({
+        kind: 'locked',
+        region: number,
         title,
-        introduction,
+        subject: MAP_SUBJECTS[number],
         detail: previousNames
-          ? `${previousNames}의 필수 학습을 완료한 뒤 다시 확인해 주세요.`
-          : '이 지역은 아직 잠겨 있어요. 선행 학습을 마친 뒤 다시 확인해 주세요.',
+          ? `${previousNames}의 보스를 통과하면 열려요.`
+          : '선행 학습을 완료하면 열려요.',
       });
       return;
     }
@@ -180,7 +184,8 @@ function RegionHotspot({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${number}번 ${MAP_TITLES[number]}, ${status === 'complete' ? '완료' : status === 'available' ? '도전 가능' : status === 'in_progress' ? '진행 중' : status === 'locked' ? '잠금' : status === 'error' ? '재시도' : status === 'unavailable' ? '준비 중' : '확인 중'}`}
+      accessibilityLabel={`${number}번 ${MAP_TITLES[number]}, ${badge.label}`}
+      disabled={status === 'loading'}
       onPress={onPress}
       style={[
         styles.hotspot,
@@ -192,61 +197,39 @@ function RegionHotspot({
         },
       ]}
     >
-      {status === 'loading' || status === 'error' || status === 'unavailable' ? (
-        <View style={[
-          styles.pendingBadge,
+      <View
+        style={[
+          styles.badge,
           {
-            top: badgeTop,
-            left: (MAP_BADGES[number].cx - area.x - 39) * scale,
-            width: 78 * scale,
-            height: badgeHeight * scale,
-            borderRadius: 12 * scale,
+            top: (MAP_BADGES[number].y - area.y) * scale,
+            left: (MAP_BADGES[number].cx - area.x) * scale - badgeWidth / 2,
+            width: badgeWidth,
+            height: badgeHeight,
+            borderRadius: badgeHeight / 2,
+            backgroundColor: badge.color,
+            paddingHorizontal: 6 * badgeScale,
+            gap: 4 * badgeScale,
           },
-        ]}>
-          <Text style={[styles.pendingText, { fontSize: 10 * scale }]}>
-            {status === 'loading' ? '조회 중' : status === 'error' ? '재시도' : '준비 중'}
-          
-          </Text>
-        </View>
-      ) : status === 'in_progress' ? (
-        <View
-          style={[
-            styles.pendingBadge,
-            {
-              top: badgeTop,
-              left: (MAP_BADGES[number].cx - area.x - 39) * scale,
-              width: 78 * scale,
-              height: badgeHeight * scale,
-              borderRadius: 12 * scale,
-              backgroundColor: '#2D4F95',
-            },
-          ]}
+          !Icon && styles.pendingBadge,
+        ]}
+      >
+        {Icon && (
+          <Icon
+            size={12 * badgeScale}
+            color={COLORS.surface}
+            fill={Icon === Play ? COLORS.surface : undefined}
+            strokeWidth={2.35}
+          />
+        )}
+        <Text
+          maxFontSizeMultiplier={1}
+          style={[styles.badgeText, { fontSize: 11 * badgeScale, lineHeight: 14 * badgeScale }]}
         >
-          <Text
-            style={[
-              styles.pendingText,
-              { fontSize: 10 * scale },
-            ]}
-          >
-            진행 중
-          </Text>
-        </View>
-      ) : (
-        <Image
-          source={mapBadges[badge]}
-          resizeMode="stretch"
-          style={{
-            position: 'absolute',
-            top: badgeTop,
-            left: (MAP_BADGES[number].cx - area.x - badgeWidth / 2) * scale,
-            width: badgeWidth * scale,
-            height: badgeHeight * scale,
-          }}
-        />
-      )}
+          {badge.label}
+        </Text>
+      </View>
     </Pressable>
   );
-  
 }
 
 export default function ExplorationMapScreen() {
@@ -254,10 +237,10 @@ export default function ExplorationMapScreen() {
   const allTopics = topics.data?.items ?? [];
   const topicByNumber = new Map<number, Topic>(allTopics.map((topic): [number, Topic] => [topic.topicNo, topic]));
 
-  const [mapWidth, setMapWidth] = useState(MAP_BASE_WIDTH);
+  const [mapWidth, setMapWidth] = useState(DESIGN_MAP_WIDTH);
   const [viewportHeight, setViewportHeight] = useState(0);
   const [statuses, setStatuses] = useState<Partial<Record<RegionNumber, RegionStatus>>>({});
-  const [dialog, setDialog] = useState<DialogInfo | null>(null);
+  const [dialog, setDialog] = useState<RegionDialogInfo | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const initialScrollDone = useRef(false);
 
@@ -267,7 +250,7 @@ export default function ExplorationMapScreen() {
     setStatuses(prev => prev[number] === status ? prev : { ...prev, [number]: status });
   }, []);
 
-  // 완료/잠금 표시만 서버 진행도에서 계산한다. 별도 시작 버튼은 사용하지 않는다.
+  // 진행 중인 지역을 우선하고, 도전 가능·완료 순으로 현재 지역을 표시합니다.
   const inProgressNo = REGION_NUMBERS.find(n => statuses[n] === 'in_progress');
   const availableNo = REGION_NUMBERS.find(n => statuses[n] === 'available');
   const completeNo = REGION_NUMBERS.find(n => statuses[n] === 'complete');
@@ -302,13 +285,7 @@ export default function ExplorationMapScreen() {
       tabs
       scroll={false}
     >
-      <RegionInfoDialog
-        visible={dialog !== null}
-        title={dialog?.title ?? ''}
-        introduction={dialog?.introduction ?? ''}
-        detail={dialog?.detail ?? ''}
-        onClose={() => setDialog(null)}
-      />
+      <RegionInfoDialog info={dialog} onClose={() => setDialog(null)} />
       <View style={styles.intro}>
         <View style={styles.introTitleRow}>
           <Text style={styles.heading}>경제 대륙 지도</Text>
@@ -316,7 +293,7 @@ export default function ExplorationMapScreen() {
             <Text style={styles.regionPillText}>현재 지역 {String(currentRegionNo).padStart(2, '0')}</Text>
           </View>
         </View>
-        <Text style={styles.hint}>{"아래쪽 '성장의 동굴'에서 시작해 위로 탐험하세요."}</Text>
+        <Text style={styles.hint}>섬을 눌러 학습을 시작하거나 해금 조건을 확인하세요.</Text>
       </View>
       {topics.status === 'error' && <ApiStatus resource={topics} label="경제 학습 주제" />}
       <View style={styles.mapViewport} onLayout={onViewportLayout}>
@@ -334,6 +311,7 @@ export default function ExplorationMapScreen() {
               source={mapArtwork}
               resizeMode="stretch"
               style={{ width: mapWidth, height: mapHeight }}
+              accessible={false}
               accessibilityIgnoresInvertColors
             />
             {REGION_NUMBERS.map(number => (
@@ -356,15 +334,16 @@ export default function ExplorationMapScreen() {
 }
 
 const styles = StyleSheet.create({
-  intro: { marginHorizontal: 6, gap: 5 },
-  introTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  heading: { fontWeight: '800', fontSize: 22, color: '#142A50' },
-  hint: { color: '#667999', fontSize: 12, lineHeight: 19 },
+  intro: { marginLeft: 4, marginRight: 6 },
+  introTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  heading: { ...TYPOGRAPHY.heading, flexShrink: 1, fontSize: 22, lineHeight: 27, color: '#131E46' },
+  hint: { ...TYPOGRAPHY.micro, color: '#515475', lineHeight: 15, minHeight: 20, textAlignVertical: 'center', paddingVertical: 2.5 },
   regionPill: { backgroundColor: '#E6EEFF', paddingVertical: 5, paddingHorizontal: 11, borderRadius: 20 },
   regionPillText: { color: '#2D4F95', fontSize: 11, fontWeight: '700' },
-  mapViewport: { width: '100%', flex: 1, minHeight: 0, overflow: 'hidden', borderRadius: 14, backgroundColor: '#41B7F5' },
+  mapViewport: { width: '100%', flex: 1, minHeight: 0, overflow: 'hidden', borderRadius: 14, backgroundColor: '#3BADEC' },
   scroll: { flex: 1 },
   hotspot: { position: 'absolute' },
-  pendingBadge: { position: 'absolute', backgroundColor: '#394663', justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: '#17263A' },
-  pendingText: { color: '#FFFFFF', fontWeight: '700' },
+  badge: { position: 'absolute', flexDirection: 'row', alignItems: 'center' },
+  pendingBadge: { justifyContent: 'center' },
+  badgeText: { ...TYPOGRAPHY.label, color: COLORS.surface },
 });

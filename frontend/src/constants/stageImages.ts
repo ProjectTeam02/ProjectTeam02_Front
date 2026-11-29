@@ -1,20 +1,92 @@
-/** 지역 번호와 완료 단계 수로 Figma 원본을 선택합니다. 새 지역 그림은 이 표에 등록합니다. */
+/** Figma 13-1에서 내보낸 테마 배경·아이콘과 지역별 진행도 색상을 제공합니다. */
 import type { ImageSourcePropType } from 'react-native';
 
-const backgrounds: Partial<Record<number, readonly ImageSourcePropType[]>> = {
-  1: [
-    require('../../assets/stages/stage_01_0.png'),
-    require('../../assets/stages/stage_01_1.jpg'),
-    require('../../assets/stages/stage_01_2.png'),
-    require('../../assets/stages/stage_01_3.png'),
-    require('../../assets/stages/stage_01_4.png'),
-    require('../../assets/stages/stage_01_5.png'),
-  ],
+export type StageTheme = {
+  title: string;
+  description: string;
+  accent: string;
+  surface: string;
+  artwork: ImageSourcePropType;
+  icon: ImageSourcePropType;
+  bossTitle?: string;
 };
 
-export function stageBackground(topicNo: number, done: number, total: number) {
-  const images = backgrounds[topicNo];
-  if (!images?.length || total === 0) return undefined;
-  if (images.length === 1) return images[0];
-  return images[done === total ? images.length - 1 : Math.min(done, images.length - 2)];
+const themes: Partial<Record<number, StageTheme>> = {
+  1: {
+    title: '성장의 동굴',
+    description: '동굴을 탐험하며 경제의 기본 개념을 익혀요.',
+    accent: '#553CB0',
+    surface: '#F0ECFF',
+    artwork: require('../../assets/stages/stage_01_background.webp'),
+    icon: require('../../assets/stages/stage_01_icon.webp'),
+    bossTitle: '무역의 수호자',
+  },
+  2: {
+    title: '활기찬 시장',
+    description: '시장 속 가격 변화를 따라 물가의 원리를 살펴봐요.',
+    accent: '#9A411F',
+    surface: '#FFF0E4',
+    artwork: require('../../assets/stages/stage_02_background.webp'),
+    icon: require('../../assets/stages/stage_02_icon.webp'),
+  },
+  3: {
+    title: '자금의 정원',
+    description: '정원의 길을 따라 금리와 대출의 원리를 익혀요.',
+    accent: '#2D6D3E',
+    surface: '#E6F5E8',
+    artwork: require('../../assets/stages/stage_03_background.webp'),
+    icon: require('../../assets/stages/stage_03_icon.webp'),
+  },
+  4: {
+    title: '시간의 탑',
+    description: '시간의 탑에서 돈의 가치가 어떻게 달라지는지 배워요.',
+    accent: '#6644A2',
+    surface: '#F1EAFF',
+    artwork: require('../../assets/stages/stage_04_background.webp'),
+    icon: require('../../assets/stages/stage_04_icon.webp'),
+  },
+  5: {
+    title: '약속의 성소',
+    description: '성소에 남겨진 약속을 통해 채권의 가치를 알아봐요.',
+    accent: '#245A9A',
+    surface: '#E9F2FF',
+    artwork: require('../../assets/stages/stage_05_background.webp'),
+    icon: require('../../assets/stages/stage_05_icon.webp'),
+  },
+  6: {
+    title: '가치의 저울',
+    description: '저울로 채권의 지급 시점과 가격 민감도를 살펴봐요.',
+    accent: '#424989',
+    surface: '#EEEDFD',
+    artwork: require('../../assets/stages/stage_06_background.webp'),
+    icon: require('../../assets/stages/stage_06_icon.webp'),
+  },
+  7: {
+    title: '황금의 금고',
+    description: '금고의 문을 열며 은행과 예금의 역할을 익혀요.',
+    accent: '#835316',
+    surface: '#FFF3D9',
+    artwork: require('../../assets/stages/stage_07_background.webp'),
+    icon: require('../../assets/stages/stage_07_icon.webp'),
+  },
+  8: {
+    title: '교환의 관문',
+    description: '관문을 오가는 거래로 돈이 전달되는 흐름을 배워요.',
+    accent: '#235F8D',
+    surface: '#E5F4FF',
+    artwork: require('../../assets/stages/stage_08_background.webp'),
+    icon: require('../../assets/stages/stage_08_icon.webp'),
+  },
+  9: {
+    title: '유동성의 수로',
+    description: '수로의 흐름을 따라 은행 신용과 유동성을 알아봐요.',
+    accent: '#146B76',
+    surface: '#E1F7F8',
+    artwork: require('../../assets/stages/stage_09_background.webp'),
+    icon: require('../../assets/stages/stage_09_icon.webp'),
+  },
+};
+
+export function getStageTheme(topicNo: number) {
+  return themes[topicNo];
 }

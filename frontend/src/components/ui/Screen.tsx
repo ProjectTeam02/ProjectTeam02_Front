@@ -1,5 +1,6 @@
 /** 공통 화면 틀: 안전 영역, 키보드 회피, 본문 스크롤과 5개 하단 탭을 관리합니다. */
 import type { ReactNode } from 'react';
+import { ChevronLeft } from 'lucide-react-native';
 import { Notice } from './Primitives';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -33,16 +34,16 @@ const bodySpacing: Record<string, ViewStyle> = {
   '/review': { paddingTop: 7, paddingBottom: 22 },
   '/shop': { paddingTop: 3 },
   '/tutor': { paddingTop: 16 },
-  '/explore': { paddingHorizontal: 14, paddingTop: 7, gap: 10 },
+  '/explore': { paddingHorizontal: 12, paddingTop: 0, paddingBottom: 12, gap: 7 },
 };
 
 export default function Screen({ title, children, back = true, tabs = false, footer, scroll = true, right, onBack, illustratedStage = false, preview = false }: ScreenProps) {
   const pathname = usePathname();
   const { width } = useWindowDimensions();
-  const map = pathname === '/explore';
-  const illustrated = map || illustratedStage;
+  const illustrated = pathname === '/explore' || illustratedStage;
   const authHeader = ['/login', '/signup', '/jobs'].includes(pathname);
-  const headerSpacing = illustrated ? { minHeight: map ? 41 : 43 } : authHeader ? styles.authHeader : styles.standardHeader;
+  // 경제 탐험과 지역 지도는 전용 헤더를 사용하고 하단 탭은 다른 화면과 공유합니다.
+  const headerSpacing = illustrated ? styles.exploreHeader : authHeader ? styles.authHeader : styles.standardHeader;
   // 직접 주소로 진입해 이전 화면이 없는 경우에는 홈으로 돌아갑니다.
   const goBack = () => {
     if (onBack) { onBack(); return; }
@@ -56,18 +57,29 @@ export default function Screen({ title, children, back = true, tabs = false, foo
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={[styles.phone, width >= LAYOUT.wideViewport && styles.widePhone]}>
           {!!title && <View style={[styles.header, headerSpacing]}>
-            {back && <Pressable onPress={goBack} accessibilityRole="button" accessibilityLabel="뒤로가기" hitSlop={8} style={[styles.back, illustrated && styles.mapBack]}><Text style={styles.chevron}>‹</Text></Pressable>}
-            <Text style={styles.title} accessibilityRole="header">{title}</Text>{right}
+            {back && (
+              <Pressable onPress={goBack} accessibilityRole="button" accessibilityLabel="뒤로가기" hitSlop={8}
+                style={[styles.back, illustrated && styles.mapBack, illustrated && styles.exploreBack]}
+              >
+                {illustrated ? <ChevronLeft size={23} color="#131E46" strokeWidth={2.35} /> : <Text style={styles.chevron}>‹</Text>}
+              </Pressable>
+            )}
+            <Text style={[styles.title, illustrated && styles.exploreTitle]} accessibilityRole="header">{title}</Text>{right}
           </View>}
           {scroll ? <ScrollView style={styles.flex} contentContainerStyle={styles.grow} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>{body}</ScrollView> : body}
           {footer && <View style={[styles.footer, illustrated && styles.mapFooter, pathname === '/tutor' && styles.tutorFooter]}>{footer}</View>}
-          {tabs && <View style={[styles.tabs, illustrated && styles.mapTabs, illustratedStage && styles.stageTabs]}>
+          {tabs && <View style={styles.tabs}>
             {TABS.map(tab => {
               const active = pathname === tab.path || (tab.path === '/mypage' && ['/wardrobe', '/shop', '/settings', '/notifications', '/profile', '/statistics', '/calendar', '/learning-detail', '/jobs'].includes(pathname)) || (tab.path === '/explore' && ['/steps', '/lesson', '/quiz', '/result'].includes(pathname));
               // 하위 학습 화면도 탐험 탭을 강조하지만, 탭을 누르면 탐험 목록으로 돌아가야 합니다.
-              return <Pressable key={tab.path} accessibilityRole="tab" accessibilityLabel={tab.label} accessibilityState={{ selected: active }} onPress={() => { if (pathname !== tab.path) router.replace(tab.path as Href); }} style={styles.tab}>
-                <View style={[styles.iconSlot, active && styles.selectedTab]}><Text style={[styles.tabIcon, active && styles.active]}>{tab.icon}</Text></View><Text style={[styles.tabLabel, active && styles.active]}>{tab.label}</Text>
-              </Pressable>;
+              return (
+                <Pressable key={tab.path} accessibilityRole="tab" accessibilityLabel={tab.label} accessibilityState={{ selected: active }} onPress={() => { if (pathname !== tab.path) router.replace(tab.path as Href); }} style={styles.tab}>
+                  <View style={[styles.iconSlot, active && styles.selectedTab]}>
+                    <Text style={[styles.tabIcon, active && styles.active]}>{tab.icon}</Text>
+                  </View>
+                  <Text style={[styles.tabLabel, active && styles.active]}>{tab.label}</Text>
+                </Pressable>
+              );
             })}
           </View>}
         </View>
@@ -82,9 +94,12 @@ const styles = StyleSheet.create({
   authHeader: { minHeight: LAYOUT.headerHeight },
   standardHeader: { minHeight: 50, marginBottom: 4 },
   header: { paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  exploreHeader: { minHeight: 44, paddingHorizontal: 12, gap: 2 },
   back: { width: 22, height: 44, justifyContent: 'center' }, chevron: { fontSize: 28, color: COLORS.ink },
   mapBack: { height: undefined, alignSelf: 'stretch' },
+  exploreBack: { width: 44, minHeight: 44, alignItems: 'center' },
   title: { ...TYPOGRAPHY.heading, color: COLORS.ink, flex: 1 },
+  exploreTitle: { color: '#131E46', fontSize: 16, lineHeight: 20 },
   //content: { paddingHorizontal: LAYOUT.screenPadding, paddingTop: 4, paddingBottom: LAYOUT.screenPadding, gap: LAYOUT.gap },
   content: {
   paddingHorizontal: LAYOUT.screenPadding,
@@ -92,13 +107,11 @@ const styles = StyleSheet.create({
   paddingBottom: LAYOUT.screenPadding,
   gap: LAYOUT.gap,
  },
-  stageContent: { paddingHorizontal: 12, paddingTop: 3, paddingBottom: 12, gap: 11 },
+  stageContent: { paddingHorizontal: 12, paddingTop: 2, paddingBottom: 12, gap: 9 },
   mapFooter: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 15 },
   tutorFooter: { paddingTop: 12, paddingBottom: 16 },
   footer: { paddingHorizontal: LAYOUT.screenPadding, paddingTop: 8, paddingBottom: 12, gap: 8 },
   tabs: { flexDirection: 'row', minHeight: LAYOUT.tabsHeight, paddingTop: 12, paddingBottom: 11, paddingHorizontal: 12, borderTopWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.surface },
-  mapTabs: { minHeight: 64, paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0 },
-  stageTabs: { minHeight: 63 },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, minHeight: 44 },
   iconSlot: { width: 48, maxWidth: '100%', minHeight: 26, alignItems: 'center', justifyContent: 'center', borderRadius: 13 },
   selectedTab: { backgroundColor: COLORS.soft },
