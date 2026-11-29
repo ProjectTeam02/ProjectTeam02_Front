@@ -156,7 +156,7 @@ export default function HomeScreen() {
         <HomeLinks>
           <HomeLink title="개념 처음부터 보기" detail="탐험 지도" onPress={() => router.push('/explore')} />
           <HomeLink title="AI 튜터에게 질문" detail="현재 학습 개념" onPress={() => router.push('/tutor')} />
-          <HomeLink title="다른 단계 둘러보기" detail={topicTitle} onPress={() => router.push('/explore')} />
+          <HomeLink title="다른 단계 둘러보기" detail={topicTitle} last onPress={() => router.push('/explore')} />
         </HomeLinks>
       </HomeSection>
     </>}
