@@ -1,4 +1,4 @@
-/** 경제 대륙 지도에서 잠긴 섬의 해금 조건과 조회 오류를 안내합니다. */
+/** 경제 대륙 지도와 지역 스테이지의 해금 조건, 지도 조회 오류를 안내합니다. */
 import { LockKeyhole } from 'lucide-react-native';
 import { Modal, StyleSheet, Text, View } from 'react-native';
 import LerenButton from '../common/LerenButton';
@@ -10,6 +10,7 @@ export type RegionDialogInfo = {
   detail: string;
 } & (
   | { kind: 'locked'; region: RegionNumber; subject: string }
+  | { kind: 'lockedStage'; stepLabel: string }
   | { kind: 'info'; introduction: string }
 );
 
@@ -33,21 +34,24 @@ const subjectColors: Record<RegionNumber, string> = {
 
 export default function RegionInfoDialog({ info, onClose }: Props) {
   if (!info) return null;
-  const locked = info.kind === 'locked';
+  // 지역 안내의 디자인을 단계에도 사용하고, 단계에서는 확인 버튼으로 팝업을 닫습니다.
+  const lockedRegion = info.kind === 'locked';
 
   return (
     <Modal visible animationType="fade" transparent onRequestClose={onClose}>
-      <View style={[styles.overlay, locked && styles.lockedOverlay]}>
-        {locked ? (
+      <View style={[styles.overlay, lockedRegion && styles.lockedOverlay]}>
+        {info.kind !== 'info' ? (
           <View accessibilityViewIsModal style={styles.lockedPanel}>
             <View style={styles.lockedBadge}>
               <LockKeyhole size={12} strokeWidth={2.35} color="#423C62" />
-              <Text style={styles.lockedBadgeText}>잠긴 지역</Text>
+              <Text style={styles.lockedBadgeText}>{lockedRegion ? '잠긴 지역' : '잠긴 단계'}</Text>
             </View>
             <Text accessibilityRole="header" style={styles.lockedTitle}>{info.title}</Text>
-            <Text style={[styles.subject, { color: subjectColors[info.region] }]}>{info.subject}</Text>
+            <Text style={[styles.subject, lockedRegion && { color: subjectColors[info.region] }]}>
+              {lockedRegion ? info.subject : info.stepLabel}
+            </Text>
             <Text style={styles.unlockCondition}>{info.detail}</Text>
-            <LerenButton title="지도로 돌아가기" onPress={onClose} style={styles.returnButton} textStyle={styles.returnText} />
+            <LerenButton title={lockedRegion ? '지도로 돌아가기' : '알겠어요'} onPress={onClose} style={styles.returnButton} textStyle={styles.returnText} />
           </View>
         ) : (
           <View accessibilityViewIsModal style={styles.panel}>
@@ -70,7 +74,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     backgroundColor: 'rgba(0,0,0,0.55)',
   },
-  lockedOverlay: { paddingHorizontal: 20, backgroundColor: 'transparent' },
+  // 잠긴 지역 안내도 공통 배경색을 사용하고 가로 여백만 다르게 둡니다.
+  lockedOverlay: { paddingHorizontal: 20 },
   lockedPanel: {
     width: '100%',
     maxWidth: 322,
@@ -99,7 +104,7 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.title, color: '#131E46', lineHeight: 29,
     minHeight: 31, marginTop: 10, paddingVertical: 1,
   },
-  subject: { ...TYPOGRAPHY.label, fontSize: 13, lineHeight: 16, minHeight: 20, marginTop: 3 },
+  subject: { ...TYPOGRAPHY.label, color: COLORS.muted, fontSize: 13, lineHeight: 16, minHeight: 20, marginTop: 3 },
   unlockCondition: {
     ...TYPOGRAPHY.micro, color: '#515475', fontSize: 14, lineHeight: 19,
     minHeight: 43, marginTop: 7, textAlignVertical: 'center', paddingVertical: 12,

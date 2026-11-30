@@ -4,15 +4,14 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { Check, LockKeyhole, Play } from 'lucide-react-native';
 import {
   Image, Pressable, ScrollView, StyleSheet, Text, View,
-  type LayoutChangeEvent, type ScrollViewInstance,
+  type ImageSourcePropType, type LayoutChangeEvent, type ScrollViewInstance,
 } from 'react-native';
 import Screen from '../../components/ui/Screen';
 import RegionInfoDialog, { type RegionDialogInfo } from '../../components/game/RegionInfoDialog';
 import { ApiStatus } from '../../components/ui/ApiStatus';
-import { mapArtwork } from '../../constants/mapAssets';
+import { mapArtwork, mapBadges } from '../../constants/mapAssets';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import {
   MAP_BASE_HEIGHT,
@@ -41,17 +40,18 @@ type RegionStatus =
   | 'complete'
   | 'unavailable'
   | 'error';
-// Figma 기준 너비 366에서 배지의 아이콘과 한글 문구를 같은 비율로 배치합니다.
 const DESIGN_MAP_WIDTH = 366;
+const availableBadge = { label: '도전 가능', width: 88, source: mapBadges.available };
+// 이미 학습을 시작한 섬도 입장할 수 있으므로 같은 원본 배지를 사용합니다.
 const MAP_BADGES_BY_STATUS = {
-  locked: { label: '잠김', width: 60, color: '#302B40', Icon: LockKeyhole },
-  available: { label: '도전 가능', width: 86, color: '#175ABB', Icon: Play },
-  in_progress: { label: '진행 중', width: 86, color: '#175ABB', Icon: Play },
-  complete: { label: '완료', width: 62, color: '#16663C', Icon: Check },
-  loading: { label: '조회 중', width: 78, color: '#394663', Icon: null },
-  unavailable: { label: '준비 중', width: 78, color: '#394663', Icon: null },
-  error: { label: '재시도', width: 78, color: '#394663', Icon: null },
-} satisfies Record<RegionStatus, { label: string; width: number; color: string; Icon: typeof Check | null }>;
+  locked: { label: '잠금', width: 62, source: mapBadges.locked },
+  available: availableBadge,
+  in_progress: { ...availableBadge, label: '진행 중, 도전 가능' },
+  complete: { label: '완료', width: 65, source: mapBadges.complete },
+  loading: { label: '조회 중', width: 78 },
+  unavailable: { label: '준비 중', width: 78 },
+  error: { label: '재시도', width: 78 },
+} satisfies Record<RegionStatus, { label: string; width: number; source?: ImageSourcePropType }>;
 
 function openTopic(topic: Topic) {
   router.push({ pathname: '/steps', params: { topicId: topic.topicId } });
@@ -127,10 +127,15 @@ function RegionHotspot({
 
   const area = MAP_LAYOUT[number];
   const badge = MAP_BADGES_BY_STATUS[status];
-  const { Icon } = badge;
-  const badgeScale = scale * MAP_BASE_WIDTH / DESIGN_MAP_WIDTH;
+  const badgeScale = 'source' in badge ? scale : scale * MAP_BASE_WIDTH / DESIGN_MAP_WIDTH;
   const badgeWidth = badge.width * badgeScale;
-  const badgeHeight = 23 * badgeScale;
+  const badgeHeight = ('source' in badge ? 25 : 23) * badgeScale;
+  const badgePosition = {
+    top: (MAP_BADGES[number].y - area.y) * scale,
+    left: (MAP_BADGES[number].cx - area.x) * scale - badgeWidth / 2,
+    width: badgeWidth,
+    height: badgeHeight,
+  };
 
   const onPress = () => {
     if (status === 'loading') return;
@@ -197,37 +202,21 @@ function RegionHotspot({
         },
       ]}
     >
-      <View
-        style={[
-          styles.badge,
-          {
-            top: (MAP_BADGES[number].y - area.y) * scale,
-            left: (MAP_BADGES[number].cx - area.x) * scale - badgeWidth / 2,
-            width: badgeWidth,
-            height: badgeHeight,
-            borderRadius: badgeHeight / 2,
-            backgroundColor: badge.color,
-            paddingHorizontal: 6 * badgeScale,
-            gap: 4 * badgeScale,
-          },
-          !Icon && styles.pendingBadge,
-        ]}
-      >
-        {Icon && (
-          <Icon
-            size={12 * badgeScale}
-            color={COLORS.surface}
-            fill={Icon === Play ? COLORS.surface : undefined}
-            strokeWidth={2.35}
-          />
-        )}
-        <Text
-          maxFontSizeMultiplier={1}
-          style={[styles.badgeText, { fontSize: 11 * badgeScale, lineHeight: 14 * badgeScale }]}
-        >
-          {badge.label}
-        </Text>
-      </View>
+      {'source' in badge ? (
+        <Image
+          source={badge.source}
+          resizeMode="stretch"
+          style={[styles.imageBadge, badgePosition]}
+          accessible={false}
+          accessibilityIgnoresInvertColors
+        />
+      ) : (
+        <View style={[styles.textBadge, badgePosition, { borderRadius: badgeHeight / 2 }]}>
+          <Text maxFontSizeMultiplier={1} style={[styles.badgeText, { fontSize: 11 * badgeScale, lineHeight: 14 * badgeScale }]}>
+            {badge.label}
+          </Text>
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -343,7 +332,7 @@ const styles = StyleSheet.create({
   mapViewport: { width: '100%', flex: 1, minHeight: 0, overflow: 'hidden', borderRadius: 14, backgroundColor: '#3BADEC' },
   scroll: { flex: 1 },
   hotspot: { position: 'absolute' },
-  badge: { position: 'absolute', flexDirection: 'row', alignItems: 'center' },
-  pendingBadge: { justifyContent: 'center' },
+  imageBadge: { position: 'absolute' },
+  textBadge: { position: 'absolute', alignItems: 'center', justifyContent: 'center', backgroundColor: '#394663' },
   badgeText: { ...TYPOGRAPHY.label, color: COLORS.surface },
 });

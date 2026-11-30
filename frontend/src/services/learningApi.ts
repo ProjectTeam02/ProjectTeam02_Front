@@ -33,10 +33,13 @@ export const stageDecoder = (value: unknown): Stage => {
 };
 export const stagesDecoder = (value: unknown) => { const d = object(value); return { topic: topicDecoder(d.topic), items: array(d.items, stageDecoder) }; };
 interface ConceptLink { conceptId: string; title: string; shortDefinition: string | null; summary: string | null }
-export interface StageDetail extends Stage { maxQuestionCount: number; initialMonsterHp: number; concepts: ConceptLink[] }
+export interface StageDetail extends Stage {
+  maxQuestionCount: number; initialMonsterHp: number; requiredCorrectCount?: number; concepts: ConceptLink[];
+}
 export const stageDetailDecoder = (value: unknown): StageDetail => {
   const d = object(value);
   return { ...stageDecoder(d), maxQuestionCount: integer(d.maxQuestionCount), initialMonsterHp: integer(d.initialMonsterHp),
+    ...(d.requiredCorrectCount == null ? {} : { requiredCorrectCount: integer(d.requiredCorrectCount) }),
     concepts: array(d.concepts, item => { const c = object(item); return { conceptId: id(c.conceptId), title: str(c.title), shortDefinition: nullable(c.shortDefinition), summary: nullable(c.summary) }; }) };
 };
 export interface Concept {
@@ -82,6 +85,21 @@ export const resultDecoder = (value: unknown): AttemptSummary => {
   if (result.status === 'IN_PROGRESS') invalid();
   return result;
 };
+
+// 단계 설정의 예정 보상과 실제 지급 내역을 구분하기 위해 보상 원장의 숫자를 사용합니다.
+export type ResultReward =
+  | { type: 'EXP'; stageId: string | null; totalExp: number; economyExp: number }
+  | { type: 'COIN'; stageId: string | null; coins: number };
+
+export const resultRewardsDecoder = (value: unknown) => array(object(value).items, (item): ResultReward => {
+  const entry = object(item);
+  const type = enumValue(entry.type, ['EXP', 'COIN'] as const);
+  if (type === 'EXP') {
+    return { type, stageId: entry.sourceStageId == null ? null : id(entry.sourceStageId),
+      totalExp: integer(entry.totalExpAmount), economyExp: integer(entry.economyExpAmount) };
+  }
+  return { type, stageId: entry.refId == null ? null : id(entry.refId), coins: integer(entry.amount) };
+});
 export interface Submission {
   attemptId: string; quizId: string; choiceId: string; isCorrect: boolean; explanation: string | null;
   hpBefore: number; hpAfter: number; submittedCount: number; correctCount: number; status: AttemptStatus; rewardGranted: boolean;
@@ -113,6 +131,7 @@ export const LEARNING_PATHS = {
   start: (stageId: string) => `/api/v1/quizzes/stages/${routeId(stageId)}/attempts`,
   attempt: (attemptId: string) => `/api/v1/quizzes/attempts/${routeId(attemptId)}`,
   result: (attemptId: string) => `/api/v1/quizzes/attempts/${routeId(attemptId)}/result`,
+  resultRewards: '/api/v1/users/me/reward-ledger?size=100',
   submit: (questionId: string) => `/api/v1/quizzes/${routeId(questionId)}/submit`,
 };
 

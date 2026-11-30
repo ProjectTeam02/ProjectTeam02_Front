@@ -1,9 +1,9 @@
-/** 지역 일러스트와 발판, 단계 카드를 같은 좌표계로 배치하고 서버가 허용한 학습을 엽니다. */
+/** 지역 일러스트 위에 발판과 단계 카드를 배치하고 선택한 단계를 상위 화면에 전달합니다. */
 import { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { G, Line } from 'react-native-svg';
 import {
-  canOpenStage, getStageConnector, getStageSlot, getStageState, stageCardTitle, stageTitle,
+  getStageConnector, getStageSlot, getStageState, stageCardTitle, stageTitle,
   STAGE_CARD_HEIGHT, STAGE_CARD_WIDTH, STAGE_MAP_HEIGHT, STAGE_MAP_WIDTH,
   STAGE_MARKER_HEIGHT, STAGE_MARKER_TOUCH, STAGE_MARKER_WIDTH,
 } from '../../constants/regionStageLayout';
@@ -30,10 +30,10 @@ type Props = {
   topicNo: number;
   theme: StageTheme;
   stages: readonly Stage[];
-  onOpen: (stage: Stage) => void;
+  onStagePress: (stage: Stage) => void;
 };
 
-export default function StageRegionMap({ topicNo, theme, stages, onOpen }: Props) {
+export default function StageRegionMap({ topicNo, theme, stages, onStagePress }: Props) {
   const [width, setWidth] = useState(0);
   const scale = width / STAGE_MAP_WIDTH;
   const items = stages.flatMap((stage, index) => {
@@ -64,7 +64,6 @@ export default function StageRegionMap({ topicNo, theme, stages, onOpen }: Props
         const label = state === 'locked' ? '잠김' : state === 'passed' ? (boss ? '보스 완료' : '완료')
           : state === 'inProgress' ? '이어서 학습' : boss ? '보스 도전' : '도전 가능';
         const title = stageTitle(stage, theme.bossTitle);
-        const canOpen = canOpenStage(stage);
         const tapSize = Math.max(STAGE_MARKER_TOUCH, STAGE_MARKER_TOUCH * scale);
         // 좁은 지도에서 늘어난 터치 폭을 오른쪽에 두어 왼쪽 4단계 카드를 가리지 않습니다.
         const touchShift = (tapSize - STAGE_MARKER_TOUCH * scale) / 2;
@@ -72,14 +71,13 @@ export default function StageRegionMap({ topicNo, theme, stages, onOpen }: Props
 
         return (
           <View key={stage.stageId} style={StyleSheet.absoluteFill} pointerEvents="box-none">
-            {/* 발판과 카드는 같은 학습을 엽니다. 스크린 리더에는 카드만 노출합니다. */}
+            {/* 발판과 카드의 동작은 같으며, 스크린 리더에는 카드만 노출합니다. */}
             <Pressable
               accessible={false}
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
               tabIndex={-1}
-              disabled={!canOpen}
-              onPress={() => onOpen(stage)}
+              onPress={() => onStagePress(stage)}
               style={[styles.marker, { left: x * scale - tapSize / 2 + touchShift, top: y * scale - tapSize / 2, width: tapSize, height: tapSize }]}
             >
               <Image source={markers[status]} resizeMode="contain" accessible={false}
@@ -88,9 +86,8 @@ export default function StageRegionMap({ topicNo, theme, stages, onOpen }: Props
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`${stepText} ${title}, ${label}`}
-              accessibilityState={{ disabled: !canOpen }}
-              disabled={!canOpen}
-              onPress={() => onOpen(stage)}
+              accessibilityHint={state === 'locked' ? '해금 조건 안내를 엽니다.' : undefined}
+              onPress={() => onStagePress(stage)}
               style={[styles.card, {
                 left: cardX * scale, top: cardY * scale, width: STAGE_CARD_WIDTH * scale, height: STAGE_CARD_HEIGHT * scale,
                 backgroundColor: palette.fill, borderColor: palette.border, borderRadius: 12 * scale,

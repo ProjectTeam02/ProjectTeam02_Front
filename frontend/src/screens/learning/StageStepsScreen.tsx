@@ -1,4 +1,4 @@
-/** 지역별 단계와 진행도를 보여 주고 서버가 잠금을 해제한 학습으로 연결합니다. */
+/** 지역별 진행도를 보여 주고, 단계의 서버 상태에 따라 학습 또는 해금 안내를 엽니다. */
 import { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,6 +7,7 @@ import Screen from '../../components/ui/Screen';
 import { Body, Empty, Heading, Notice } from '../../components/ui/Primitives';
 import { ApiStatus } from '../../components/ui/ApiStatus';
 import LerenButton from '../../components/common/LerenButton';
+import RegionInfoDialog from '../../components/game/RegionInfoDialog';
 import StageRegionMap from '../../components/game/StageRegionMap';
 import { getStageTheme } from '../../constants/stageImages';
 import {
@@ -15,10 +16,6 @@ import {
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { useLearningQuery } from '../../hooks/useLearningQuery';
 import { isLearningId, LEARNING_PATHS, stagesDecoder, type Stage } from '../../services/learningApi';
-
-function openLesson(stage: Stage) {
-  if (canOpenStage(stage)) router.push({ pathname: '/lesson', params: { stageId: stage.stageId } });
-}
 
 function returnToMap() {
   router.dismissTo('/explore');
@@ -31,12 +28,26 @@ export default function StageStepsScreen() {
   const stages = useLearningQuery(isLearningId(topicId) ? LEARNING_PATHS.stages(topicId) : null, stagesDecoder);
   const { fontScale, width } = useWindowDimensions();
   const [selection, setSelection] = useState<{ topicId: string; nextId?: string; page: number } | null>(null);
+  const [lockedStageId, setLockedStageId] = useState<string | null>(null);
   const topic = stages.data?.topic;
   const { ordered: items, done, next, bossPassed } = getStageProgress(stages.data?.items ?? []);
   const theme = topic && getStageTheme(topic.topicNo);
   const description = theme?.description ?? topic?.description;
   const completed = items.length > 0 && done === items.length;
   const regionComplete = completed || bossPassed;
+
+  // 새로 조회한 진행도에서 해금된 단계의 안내는 닫고, 바로 앞 단계의 이름을 표시합니다.
+  const lockedStage = lockedStageId ? items.find(stage => stage.stageId === lockedStageId && !canOpenStage(stage)) : undefined;
+  const previousStage = lockedStage && items.find(stage => stage.stageNo === lockedStage.stageNo - 1);
+
+  // 지도 발판과 카드, 작은 화면의 목록에서 같은 서버 잠금 기준을 사용합니다.
+  const pressStage = (stage: Stage) => {
+    if (canOpenStage(stage)) {
+      router.push({ pathname: '/lesson', params: { stageId: stage.stageId } });
+      return;
+    }
+    setLockedStageId(stage.stageId);
+  };
 
   // 작은 화면과 큰 글꼴에서도 카드가 잘리지 않도록 동일한 단계의 목록을 제공합니다.
   const illustrated = !!theme && items.length > 0 && width >= 350 && fontScale <= 1.15;
@@ -55,15 +66,16 @@ export default function StageStepsScreen() {
     ? bossNext ? (resume ? '보스 이어하기' : '보스 도전하기') : (resume ? '학습 이어하기' : '학습 시작하기')
     : nextTitle + (bossNext ? ' 도전하기' : ' 학습하기');
   const actionStyle = illustrated ? s.illustratedAction : undefined;
-  const action = next ? <LerenButton title={startLabel} onPress={() => openLesson(next)} style={actionStyle} />
+  const action = next ? <LerenButton title={startLabel} onPress={() => pressStage(next)} style={actionStyle} />
     : regionComplete ? <LerenButton title={illustrated ? '경제 대륙 지도로 돌아가기' : '다른 지역 탐험하기'} onPress={returnToMap} style={actionStyle} /> : undefined;
 
   const cards = !illustrated && items.map(stage => {
     const state = getStageState(stage);
-    const open = canOpenStage(stage);
     const title = stageTitle(stage, theme?.bossTitle);
-    return <Pressable key={stage.stageId} accessibilityRole="button" accessibilityState={{ disabled: !open }} disabled={!open}
-      onPress={() => openLesson(stage)} accessibilityLabel={`${stage.stageNo}단계 ${title}, ${stateText[state]}`} style={[s.listCard, state === 'passed' && s.listPassed, (state === 'available' || state === 'inProgress') && s.listActive]}>
+    return <Pressable key={stage.stageId} accessibilityRole="button"
+      onPress={() => pressStage(stage)} accessibilityLabel={`${stage.stageNo}단계 ${title}, ${stateText[state]}`}
+      accessibilityHint={state === 'locked' ? '해금 조건 안내를 엽니다.' : undefined}
+      style={[s.listCard, state === 'passed' && s.listPassed, (state === 'available' || state === 'inProgress') && s.listActive]}>
       <Text style={s.listMeta}>{stage.stageNo}단계{stage.stageType === 'BOSS' ? ' · BOSS' : ''} · {stateText[state]}</Text>
       <Text style={s.listTitle}>{title}</Text>
       {!!stage.description && <Body muted>{stage.description}</Body>}
@@ -92,7 +104,7 @@ export default function StageStepsScreen() {
         ]} />)}</View>
       </View>
       {illustrated && theme ? <>
-        <StageRegionMap topicNo={topic.topicNo} theme={theme} stages={pages[page] ?? []} onOpen={openLesson} />
+        <StageRegionMap topicNo={topic.topicNo} theme={theme} stages={pages[page] ?? []} onStagePress={pressStage} />
         {pages.length > 1 && <View style={s.pager}>
           <Pressable accessibilityRole="button" accessibilityLabel="이전 구간" accessibilityState={{ disabled: page === 0 }} disabled={page === 0} onPress={() => choosePage(page - 1)} style={s.pagerButton}>
             <Ionicons name="chevron-back" size={18} color={page === 0 ? COLORS.muted : COLORS.primary} />
@@ -117,6 +129,17 @@ export default function StageStepsScreen() {
       ) : <Notice>이전 단계 또는 선수 주제를 먼저 완료해 주세요.</Notice>}
       {!illustrated && action}
     </>}
+    <RegionInfoDialog
+      info={lockedStage ? {
+        kind: 'lockedStage',
+        title: stageTitle(lockedStage, theme?.bossTitle),
+        stepLabel: `${lockedStage.stageNo}단계${lockedStage.stageType === 'BOSS' ? ' · BOSS' : ''}`,
+        detail: previousStage
+          ? `${previousStage.stageNo}단계 ‘${stageTitle(previousStage, theme?.bossTitle)}’를 완료하면 열려요.`
+          : lockedStage.stageNo > 1 ? '이전 단계를 완료하면 열려요.' : '선행 지역의 보스를 통과하면 열려요.',
+      } : null}
+      onClose={() => setLockedStageId(null)}
+    />
   </Screen>;
 }
 
