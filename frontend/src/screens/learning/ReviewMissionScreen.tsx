@@ -50,7 +50,7 @@ function Mission({ initial, reload }: { initial: ReviewAttempt; reload: () => vo
   const loadError = currentLoad?.error ?? '';
   const action = useBackendAction();
 
-  // 배정된 문제의 ID만 응시에 포함되므로 복습 목록에서 실제 문항 본문을 다시 찾습니다.
+  // 복습 노트에서 오답·북마크 상태를 읽고, 이전 응답에 문항 본문이 없는 경우에도 사용합니다.
   useEffect(() => {
     if (!token || initial.status === 'COMPLETED') return;
     const controller = new AbortController();
@@ -73,10 +73,12 @@ function Mission({ initial, reload }: { initial: ReviewAttempt; reload: () => vo
 
   const feedback = attempt.answers.find(a => a.submissionId === feedbackId);
   const answer = feedback ?? attempt.answers.find(a => a.choiceId === null);
-  const question = answer && items?.[answer.questionId];
+  const item = answer && items?.[answer.questionId];
+  // 채점에 사용되는 보기 순서는 응시 응답에 저장된 순서를 우선합니다.
+  const question = answer?.question ?? item;
   const concept = useBackend(question?.conceptId ? LEARNING_PATHS.concept(question.conceptId) : null, conceptDecoder);
   const conceptTitle = concept.data?.title ?? '복습';
-  const checked = question ? bookmarks[question.questionId] ?? question.bookmarked : false;
+  const checked = question ? bookmarks[question.questionId] ?? item?.bookmarked : undefined;
   const lastSubmitted = attempt.answers.filter(a => a.choiceId !== null).at(-1);
 
   const submit = async () => {
@@ -146,12 +148,12 @@ function Mission({ initial, reload }: { initial: ReviewAttempt; reload: () => vo
           <ReviewPanelTitle>{concept.data?.title ?? '관련 학습 개념'}</ReviewPanelTitle>
           <ReviewPanelBody>{concept.data?.shortDefinition ?? concept.data?.summary ?? '개념 설명을 불러오는 중이거나 제공되지 않았어요.'}</ReviewPanelBody>
         </ReviewPanel>}
-        <ReviewPanel tone="muted">
+        {item && <ReviewPanel tone="muted">
           <ReviewPanelTitle>이전 학습 기록 · 오답 / 헷갈림 체크</ReviewPanelTitle>
           <ReviewPanelBody>
-            {question.wrongCount > 0 ? `과거 오답 ${question.wrongCount}회` : '저장된 오답 횟수 없음'} · {checked ? '헷갈림 체크됨' : '헷갈림 미체크'}
+            {item.wrongCount > 0 ? `과거 오답 ${item.wrongCount}회` : '저장된 오답 횟수 없음'} · {checked ? '헷갈림 체크됨' : '헷갈림 미체크'}
           </ReviewPanelBody>
-        </ReviewPanel>
+        </ReviewPanel>}
       </>}
 
       {feedback && <>
@@ -172,7 +174,7 @@ function Mission({ initial, reload }: { initial: ReviewAttempt; reload: () => vo
         </View>
         <ReviewPanel tone="default">
           <ReviewRow title="더 쉽게 설명해 주세요" description="AI 튜터에게 질문" last
-            onPress={() => router.push({ pathname: '/tutor', params: { concept: concept.data?.title ?? question.conceptCode } })} />
+            onPress={() => router.push({ pathname: '/tutor', params: { concept: concept.data?.title ?? item?.conceptCode } })} />
         </ReviewPanel>
         <LerenButton title={attempt.status === 'COMPLETED' ? '복습 결과 확인' : '다음 복습 문제'} onPress={next} />
         <Text style={s.help}>헷갈림 체크는 정답 여부와 별도로 저장됩니다. 해제해도 과거 오답 기록은 삭제되지 않아요.</Text>

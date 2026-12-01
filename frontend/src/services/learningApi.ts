@@ -1,4 +1,4 @@
-/** 정식 콘텐츠·일반 Stage 응시 계약입니다. 정답·진행도·보상은 서버 응답만 사용합니다. */
+/** 정식 콘텐츠·학습 응시·성장 API 계약입니다. 정답·진행도·보상은 서버 응답만 사용합니다. */
 import { BackendError, backendRequest, object } from './backend.ts';
 
 const invalid = (): never => { throw new BackendError('학습 API 응답 형식이 예상과 다릅니다.', 0, 'INVALID_LEARNING_RESPONSE'); };
@@ -60,14 +60,14 @@ export const questionDecoder = (value: unknown): Question => {
   // 응답에 해설이나 정답 필드가 섞여도 화면용 문제 모델에는 가져오지 않습니다.
   return { id: id(d.id), title: str(d.title), conceptId: d.conceptId === null ? null : id(d.conceptId), choices };
 };
-export type AttemptStatus = 'IN_PROGRESS' | 'PASSED' | 'FAILED';
+export type AttemptStatus = 'IN_PROGRESS' | 'PASSED' | 'FAILED' | 'ABANDONED';
 export interface AttemptSummary {
   attemptId: string; stageId: string; status: AttemptStatus; attemptNo: number;
   maxQuestionCount: number; submittedCount: number; correctCount: number; hp: number; rewardGranted: boolean;
 }
 export const attemptSummaryDecoder = (value: unknown): AttemptSummary => {
   const d = object(value);
-  const result = { attemptId: id(d.attemptId), stageId: id(d.stageId), status: enumValue(d.status, ['IN_PROGRESS', 'PASSED', 'FAILED']),
+  const result = { attemptId: id(d.attemptId), stageId: id(d.stageId), status: enumValue(d.status, ['IN_PROGRESS', 'PASSED', 'FAILED', 'ABANDONED']),
     attemptNo: integer(d.attemptNo), maxQuestionCount: integer(d.maxQuestionCount), submittedCount: integer(d.submittedCount),
     correctCount: integer(d.correctCount), hp: integer(d.hp), rewardGranted: bool(d.rewardGranted) };
   if (!result.maxQuestionCount || result.submittedCount > result.maxQuestionCount || result.correctCount > result.submittedCount) invalid();
@@ -82,16 +82,23 @@ export const attemptDecoder = (value: unknown): Attempt => {
 };
 export const resultDecoder = (value: unknown): AttemptSummary => {
   const result = attemptSummaryDecoder(value);
-  if (result.status === 'IN_PROGRESS') invalid();
+  if (result.status !== 'PASSED' && result.status !== 'FAILED') invalid();
   return result;
 };
 
-// 단계 설정의 예정 보상과 실제 지급 내역을 구분하기 위해 보상 원장의 숫자를 사용합니다.
+/** 포기 API는 문항 대신 종료 상태와 시각만 돌려줍니다. */
+export const abandonedAttemptDecoder = (value: unknown) => {
+  const d = object(value);
+  return { attemptId: id(d.attemptId), status: enumValue(d.status, ['ABANDONED']),
+    endReason: d.endReason === null ? null : enumValue(d.endReason, ['ABANDONED']), endedAt: nullable(d.endedAt) };
+};
+
+// 결과와 성장 화면은 같은 원장을 사용하며, 성장 화면은 각 기록의 지급 시각도 표시합니다.
 export type ResultReward =
   | { type: 'EXP'; stageId: string | null; totalExp: number; economyExp: number }
   | { type: 'COIN'; stageId: string | null; coins: number };
 
-export const resultRewardsDecoder = (value: unknown) => array(object(value).items, (item): ResultReward => {
+function rewardEntry(item: unknown): ResultReward {
   const entry = object(item);
   const type = enumValue(entry.type, ['EXP', 'COIN'] as const);
   if (type === 'EXP') {
@@ -99,7 +106,24 @@ export const resultRewardsDecoder = (value: unknown) => array(object(value).item
       totalExp: integer(entry.totalExpAmount), economyExp: integer(entry.economyExpAmount) };
   }
   return { type, stageId: entry.refId == null ? null : id(entry.refId), coins: integer(entry.amount) };
+}
+
+export const resultRewardsDecoder = (value: unknown) => array(object(value).items, rewardEntry);
+
+export const rewardHistoryDecoder = (value: unknown) => array(object(value).items, item => {
+  const entry = object(item);
+  const createdAt = str(entry.createdAt);
+  if (!Number.isFinite(Date.parse(createdAt))) return invalid();
+  return { ...rewardEntry(entry), id: id(entry.id), createdAt };
 });
+
+export const growthDecoder = (value: unknown) => {
+  const d = object(value);
+  const lastLevelUpAt = nullable(d.lastLevelUpAt);
+  if (lastLevelUpAt !== null && !Number.isFinite(Date.parse(lastLevelUpAt))) return invalid();
+  return { totalLevel: integer(d.totalLevel), totalExp: integer(d.totalExp), economyLevel: integer(d.economyLevel),
+    economyExp: integer(d.economyExp), lastLevelUpAt };
+};
 export interface Submission {
   attemptId: string; quizId: string; choiceId: string; isCorrect: boolean; explanation: string | null;
   hpBefore: number; hpAfter: number; submittedCount: number; correctCount: number; status: AttemptStatus; rewardGranted: boolean;
@@ -129,11 +153,28 @@ export const LEARNING_PATHS = {
   stage: (stageId: string) => `/api/v1/stages/${routeId(stageId)}`,
   concept: (conceptId: string) => `/api/v1/concepts/${routeId(conceptId)}`,
   start: (stageId: string) => `/api/v1/quizzes/stages/${routeId(stageId)}/attempts`,
+  retry: (stageId: string) => `/api/v1/stages/${routeId(stageId)}/attempts`,
+  abandon: (attemptId: string) => `/api/v1/attempts/${routeId(attemptId)}/abandon`,
+  relearn: (stageId: string) => `/api/v1/stages/${routeId(stageId)}/relearn`,
   attempt: (attemptId: string) => `/api/v1/quizzes/attempts/${routeId(attemptId)}`,
   result: (attemptId: string) => `/api/v1/quizzes/attempts/${routeId(attemptId)}/result`,
   resultRewards: '/api/v1/users/me/reward-ledger?size=100',
+  growth: '/api/v1/growth/me',
+  recentRewards: '/api/v1/users/me/reward-ledger?page=1&size=5',
   submit: (questionId: string) => `/api/v1/quizzes/${routeId(questionId)}/submit`,
 };
+
+/** 첫 응시는 진행 중 기록을 이어갈 수 있고, 통과한 일반 단계는 재학습으로 시작합니다. */
+export function quizStartRequest(stage: Pick<Stage, 'stageId' | 'stageType' | 'progressStatus'>, retry: boolean) {
+  const { stageId, stageType, progressStatus } = stage;
+  if (stageType === 'BOSS') {
+    // 보스 진도는 첫 응시가 만들어질 때 생기므로 포기 후에도 재도전 모드를 사용합니다.
+    return { path: LEARNING_PATHS.bossStart(stageId), body: { mode: retry || progressStatus !== 'NOT_STARTED' ? 'RETRY' : 'START' } };
+  }
+  if (progressStatus === 'PASSED') return { path: LEARNING_PATHS.relearn(stageId) };
+  if (retry) return { path: LEARNING_PATHS.retry(stageId), body: { mode: 'RETRY' } };
+  return { path: LEARNING_PATHS.start(stageId) };
+}
 
 /** 같은 응시·문항에는 항상 같은 키를 사용해 응답 유실 후 재시도도 한 번만 저장되게 합니다. */
 export function submissionKey(attemptId: string, questionId: string): string {

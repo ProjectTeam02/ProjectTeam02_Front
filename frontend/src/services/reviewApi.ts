@@ -15,27 +15,35 @@ export const REVIEW = {
   due: '/api/v1/reviews/due',
   /** 복습 노트의 오답/헷갈림 문제 중 최대 5문항을 서버가 선정합니다. */
   recommendedStart: '/api/v1/reviews/attempts',
+  selectedStart: (questionId: string) => `/api/v1/reviews/items/${id(questionId)}/attempts`,
   start: (missionId: string) => `/api/v1/reviews/missions/${id(missionId)}/attempts`,
   attempt: (attemptId: string) => `/api/v1/review-attempts/${id(attemptId)}`,
   answers: (attemptId: string) => `/api/v1/review-attempts/${id(attemptId)}/answers`,
   bookmark: (questionId: string) => `/api/v1/questions/${id(questionId)}/bookmark`,
 };
 
-function reviewItem(value: unknown) {
-  const d = object(value), q = object(d.question);
+function reviewQuestion(value: unknown) {
+  const q = object(value);
   return {
     questionId: id(q.questionId),
     title: str(q.question),
     conceptId: optionalId(q.conceptId),
+    choices: list(q.choices, v => {
+      const c = object(v);
+      return { id: id(c.choiceId), content: str(c.content) };
+    }),
+  };
+}
+
+function reviewItem(value: unknown) {
+  const d = object(value);
+  return {
+    ...reviewQuestion(d.question),
     conceptCode: str(d.conceptCode),
     sourceStageId: optionalId(d.sourceStageId),
     firstReason: str(d.firstReason),
     bookmarked: bool(d.isBookmarked),
     wrongCount: num(d.wrongCount),
-    choices: list(q.choices, v => {
-      const c = object(v);
-      return { id: id(c.choiceId), content: str(c.content) };
-    }),
   };
 }
 export type ReviewItem = ReturnType<typeof reviewItem>;
@@ -71,6 +79,7 @@ export function reviewAttempt(value: unknown) {
       return {
         submissionId: id(a.submissionId),
         questionId: id(a.questionId),
+        question: a.question == null ? null : reviewQuestion(a.question),
         order: num(a.sequenceNo),
         choiceId: optionalId(a.choiceId),
         isCorrect: a.isCorrect === null ? null : bool(a.isCorrect),
@@ -80,6 +89,17 @@ export function reviewAttempt(value: unknown) {
   };
 }
 export type ReviewAttempt = ReturnType<typeof reviewAttempt>;
+
+/** 선택한 문항 하나가 실제로 배정되었는지 확인한 뒤에만 응시 화면을 엽니다. */
+export const selectedReviewAttempt = (questionId: string) => (value: unknown): ReviewAttempt => {
+  const attempt = reviewAttempt(value);
+  const [slot] = attempt.answers;
+  if (attempt.status !== 'IN_PROGRESS' || attempt.count !== 1 || attempt.answers.length !== 1
+    || slot.questionId !== questionId || (slot.question && slot.question.questionId !== questionId)) {
+    throw new BackendError('선택한 문항으로 복습 응시를 열지 못했어요.');
+  }
+  return attempt;
+};
 export const bookmarkResult = (v: unknown) => ({ bookmarked: bool(object(v).bookmarked) });
 
 /** 서버 전체 복습 아이템을 읽어서 오답/헷갈림 합집합과 중복 개수를 정확히 계산합니다.

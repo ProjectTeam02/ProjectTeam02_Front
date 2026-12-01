@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { backendRequest, memberDecoder } from '../src/services/backend.ts';
 import { topicsDecoder, stagesDecoder, stageDetailDecoder, conceptDecoder, questionDecoder, attemptDecoder, resultDecoder,
-  LEARNING_PATHS, fetchTopics, startAttempt, fetchAttempt, fetchResult, submitLearningAnswer, submissionKey } from '../src/services/learningApi.ts';
+  LEARNING_PATHS, fetchTopics, startAttempt, fetchAttempt, fetchResult, submitLearningAnswer, submissionKey,
+  quizStartRequest, growthDecoder, rewardHistoryDecoder, resultRewardsDecoder, abandonedAttemptDecoder } from '../src/services/learningApi.ts';
+import { REVIEW, selectedReviewAttempt } from '../src/services/reviewApi.ts';
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const topic = { topicId: uuid(1), topicCode: 'INFLATION', topicNo: 1, title: '인플레이션', description: null };
 const stage = { stageId: uuid(2), topicId: uuid(1), stageCode: '1-1', stageNo: 1, stageType: 'NORMAL', title: '물가', description: null, progressStatus: 'NOT_STARTED', isUnlocked: true };
@@ -47,6 +49,56 @@ test('목록 조회·응시 시작·복원·결과 조회는 정확한 EC2 경�
     'https://lerenapp.com/api/v1/topics',`https://lerenapp.com/api/v1/quizzes/stages/${stage.stageId}/attempts`,
     `https://lerenapp.com/api/v1/quizzes/attempts/${attempt.attemptId}`,`https://lerenapp.com/api/v1/quizzes/attempts/${attempt.attemptId}/result`]);
   assert.equal(calls[1].options.method,'POST'); assert.equal(calls[1].options.body,undefined);
+});
+test('일반 단계 첫 시작·실패 뒤 재도전·통과 뒤 재학습을 서로 다른 API로 요청한다', () => {
+  assert.deepEqual(quizStartRequest(stage, false), { path: `/api/v1/quizzes/stages/${stage.stageId}/attempts` });
+  assert.deepEqual(quizStartRequest({ ...stage, progressStatus: 'IN_PROGRESS' }, true),
+    { path: `/api/v1/stages/${stage.stageId}/attempts`, body: { mode: 'RETRY' } });
+  const passed = { ...stage, progressStatus: 'PASSED' };
+  const relearnRequest = { path: `/api/v1/stages/${stage.stageId}/relearn` };
+  assert.deepEqual(quizStartRequest(passed, false), relearnRequest);
+  assert.deepEqual(quizStartRequest(passed, true), relearnRequest);
+  assert.deepEqual(quizStartRequest({ ...passed, stageType: 'BOSS' }, false),
+    { path: `/api/v1/bosses/${stage.stageId}/attempts`, body: { mode: 'RETRY' } });
+  const boss = { ...stage, stageType: 'BOSS' };
+  assert.equal(quizStartRequest(boss, false).body.mode, 'START');
+  assert.equal(quizStartRequest({ ...boss, progressStatus: 'IN_PROGRESS' }, false).body.mode, 'RETRY');
+});
+test('응시 포기는 서버 전용 경로로 본문 없이 전송되고 포기 응시는 클리어 결과가 될 수 없다', async t => {
+  const abandoned = { attemptId: attempt.attemptId, status: 'ABANDONED', endReason: 'ABANDONED', endedAt: '2026-12-01T00:00:00Z' };
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ success: true, data: abandoned }));
+  assert.deepEqual(await backendRequest('test', LEARNING_PATHS.abandon(attempt.attemptId), abandonedAttemptDecoder, { method: 'POST' }), abandoned);
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(url, `https://lerenapp.com/api/v1/attempts/${attempt.attemptId}/abandon`);
+  assert.equal(options.method, 'POST');
+  assert.equal(options.body, undefined);
+  assert.throws(() => abandonedAttemptDecoder({ ...abandoned, status: 'IN_PROGRESS' }));
+  const ended = { ...attempt, status: 'ABANDONED', currentQuestion: null };
+  assert.equal(attemptDecoder(ended).status, 'ABANDONED');
+  assert.throws(() => resultDecoder(ended));
+});
+test('선택 복습은 지정 문항 ID로 시작하고 다른 문항이 배정되면 열지 않는다', () => {
+  const slot = { submissionId: uuid(21), questionId: question.id, sequenceNo: 1, choiceId: null, isCorrect: null, explanation: null,
+    question: { questionId: question.id, question: question.title, conceptId: null,
+      choices: question.choices.map(choice => ({ choiceId: choice.id, content: choice.content })) } };
+  const server = { reviewAttemptId: uuid(22), status: 'IN_PROGRESS', questionCount: 1, submittedCount: 0, correctCount: 0, answers: [slot] };
+  assert.equal(REVIEW.selectedStart(question.id), `/api/v1/reviews/items/${question.id}/attempts`);
+  assert.throws(() => REVIEW.selectedStart('../all'));
+  const decode = selectedReviewAttempt(question.id);
+  assert.deepEqual(decode(server).answers[0].question.choices, question.choices);
+  assert.throws(() => decode({ ...server, answers: [{ ...slot, questionId: uuid(23) }] }));
+  assert.throws(() => decode({ ...server, questionCount: 2 }));
+});
+test('성장과 보상 원장에서 초기 계정의 값·빈 목록과 실제 보상 지급 시각을 보존한다', () => {
+  const initial = { totalLevel: 1, totalExp: 0, economyLevel: 1, economyExp: 0, lastLevelUpAt: null };
+  assert.deepEqual(growthDecoder(initial), initial);
+  assert.throws(() => growthDecoder({ ...initial, lastLevelUpAt: '' }));
+  assert.deepEqual(rewardHistoryDecoder({ items: [] }), []);
+  const entry = { type: 'COIN', refId: stage.stageId, amount: 10, id: uuid(20), createdAt: '2026-12-01T00:00:00Z' };
+  const [result] = resultRewardsDecoder({ items: [entry] });
+  assert.deepEqual(result, { type: 'COIN', stageId: stage.stageId, coins: 10 });
+  assert.deepEqual(rewardHistoryDecoder({ items: [entry] }), [{ ...result, id: entry.id, createdAt: entry.createdAt }]);
+  assert.throws(() => rewardHistoryDecoder({ items: [{ ...entry, createdAt: 'invalid' }] }));
 });
 test('응답 유실 후 재시도는 같은 응시·문항·선택지와 Idempotency-Key를 보내고 AI 잠금과 독립적이다', async t => {
   const sent=[];

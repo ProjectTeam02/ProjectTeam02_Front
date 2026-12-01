@@ -1,4 +1,4 @@
-/** 피그마 19-03: 나의 성장 상세 */
+/** 나의 성장 상세에서 서버의 레벨·경험치와 최근 보상 지급 기록을 보여줍니다. */
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Screen from '../../components/ui/Screen';
@@ -11,29 +11,32 @@ import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { useBackendProfile } from '../../context/BackendProfileContext';
 import { heroImage } from '../../constants/heroImage';
 import { getCostumeImage } from '../../constants/costumeImages';
+import { useLearningQuery } from '../../hooks/useLearningQuery';
+import { growthDecoder, LEARNING_PATHS, rewardHistoryDecoder } from '../../services/learningApi';
 
-function LevelCard({ title, level, exp }: { title: string; level: number | null; exp: number | null }) {
+const growthDate = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium' });
+
+function LevelCard({ title, level, exp }: { title: string; level: number; exp: number }) {
   return <View style={{ borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 14, gap: 10 }}>
     <Row style={{ justifyContent: 'space-between' }}>
       <Text style={{ ...TYPOGRAPHY.label, color: COLORS.ink }}>{title}</Text>
-      <Text style={{ ...TYPOGRAPHY.label, color: COLORS.primary }}>Lv.{level ?? '—'}</Text>
+      <Text style={{ ...TYPOGRAPHY.label, color: COLORS.primary }}>Lv.{level}</Text>
     </Row>
-    <View style={{ height: 7, borderRadius: 4, backgroundColor: COLORS.soft }} />
-    <Row style={{ justifyContent: 'space-between' }}>
-      <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>{exp === null ? '경험치 정보 없음' : `현재 경험치 ${exp.toLocaleString()} EXP`}</Text>
-      <Text style={{ ...TYPOGRAPHY.micro, color: COLORS.muted }}>레벨 기준 미제공</Text>
-    </Row>
+    <Body muted>누적 {exp.toLocaleString()} EXP</Body>
   </View>;
 }
 
 export default function GrowthScreen() {
   const profile = useBackendProfile();
+  // 퀴즈를 마치고 돌아오면 레벨과 최근 지급 내역을 각각 다시 조회합니다.
+  const growth = useLearningQuery(LEARNING_PATHS.growth, growthDecoder);
+  const rewards = useLearningQuery(LEARNING_PATHS.recentRewards, rewardHistoryDecoder);
   const p = profile.data;
   const outfit = p?.equippedCostumes.find(c => c.name);
   const portrait = getCostumeImage('', outfit?.name ?? undefined) ?? heroImage(p?.characterClass);
 
   return <Screen title="나의 성장" back tabs>
-    <ApiStatus resource={profile} label="성장 정보" />
+    {profile.status === 'error' && <ApiStatus resource={profile} label="회원 정보" />}
     {!!p && <>
       <View style={{ backgroundColor: COLORS.soft, borderRadius: 12, padding: 14 }}>
         <Row>
@@ -44,9 +47,22 @@ export default function GrowthScreen() {
           </View>
         </Row>
       </View>
-      <Heading>레벨별 경험치</Heading>
-      <LevelCard title="전체 레벨" level={p.level} exp={p.totalExp} />
-      <LevelCard title="경제 레벨" level={p.economyLevel} exp={p.economyExp} />
+    </>}
+    <Heading>레벨별 경험치</Heading>
+    <ApiStatus resource={growth} label="성장 정보" />
+    {growth.data && <>
+      <LevelCard title="전체 레벨" level={growth.data.totalLevel} exp={growth.data.totalExp} />
+      <LevelCard title="경제 레벨" level={growth.data.economyLevel} exp={growth.data.economyExp} />
+      {growth.data.lastLevelUpAt && <Body muted>최근 레벨 업 · {growthDate.format(new Date(growth.data.lastLevelUpAt))}</Body>}
+    </>}
+    <Heading>최근 보상</Heading>
+    <ApiStatus resource={rewards} label="보상 기록" />
+    {rewards.data?.length === 0 && <Body muted>아직 받은 보상이 없어요.</Body>}
+    {rewards.data?.map(entry => <View key={`${entry.type}:${entry.id}`} style={{ borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 14, gap: 4 }}>
+      <Body>{entry.type === 'EXP' ? `전체 +${entry.totalExp.toLocaleString()} EXP · 경제 +${entry.economyExp.toLocaleString()} EXP` : `+${entry.coins.toLocaleString()} 코인`}</Body>
+      <Body muted>{growthDate.format(new Date(entry.createdAt))}</Body>
+    </View>)}
+    {!!p && <>
       <Heading>학습 성과</Heading>
       <View style={{ borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, overflow: 'hidden' }}>
         <Pressable onPress={() => router.push('/statistics')} style={{ flexDirection: 'row', alignItems: 'center', padding: 14, gap: 10 }}>
@@ -63,7 +79,7 @@ export default function GrowthScreen() {
           <LerenIcon name="ChevronRight" size={16} color={COLORS.muted} />
         </Pressable>
       </View>
-      <LerenButton title="탐험 이어가기" onPress={() => router.push('/explore')} />
     </>}
+    <LerenButton title="탐험 이어가기" onPress={() => router.push('/explore')} />
   </Screen>;
 }

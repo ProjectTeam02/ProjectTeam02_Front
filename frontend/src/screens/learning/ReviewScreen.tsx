@@ -15,7 +15,7 @@ import { useLearningQuery } from '../../hooks/useLearningQuery';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { conceptDecoder, isLearningId, LEARNING_PATHS } from '../../services/learningApi';
 import { STATISTICS_PATHS, conceptsDecoder } from '../../services/statisticsApi';
-import { dueMissions, loadNotebookItems, REVIEW, reviewAttempt, type ReviewFilter, type ReviewItem } from '../../services/reviewApi';
+import { dueMissions, loadNotebookItems, REVIEW, reviewAttempt, selectedReviewAttempt, type ReviewFilter, type ReviewItem } from '../../services/reviewApi';
 
 const PAGE_SIZE = 10;
 const EMPTY_REVIEW_ITEMS: ReviewItem[] = [];
@@ -46,7 +46,7 @@ function ItemPreview({ item, conceptTitle, onBack, onSaved, onStart, busy, error
   const concept = useBackend(item.conceptId ? LEARNING_PATHS.concept(item.conceptId) : null, conceptDecoder);
   const description = [item.wrongCount > 0 && `오답 ${item.wrongCount}회`, item.bookmarked && '헷갈림 저장됨'].filter(Boolean).join(' · ');
   return <Screen title={`${conceptTitle === '복습 문항' ? '문항' : conceptTitle} 복습`} tabs back onBack={onBack}>
-    <ReviewHero title="복습 문항을 다시 확인해요" description="이곳에서는 문제를 미리 볼 수 있어요. 정식 복습을 시작하면 서버가 문제를 배정해요." />
+    <ReviewHero title="복습 문항을 다시 확인해요" description="이 문항을 다시 풀고 해설을 확인해 보세요." />
     <ReviewPanel>
       <ReviewPanelTitle>{item.title}</ReviewPanelTitle>
       {item.choices.map((choice, i) => <Text key={choice.id} style={s.previewChoice}>{i + 1}  {choice.content}</Text>)}
@@ -58,8 +58,7 @@ function ItemPreview({ item, conceptTitle, onBack, onSaved, onStart, busy, error
       <ReviewPanelBody>{concept.data.shortDefinition ?? concept.data.summary ?? '학습 개념을 다시 확인해 보세요.'}</ReviewPanelBody>
     </ReviewPanel>}
     {concept.status === 'error' && <Notice>개념 설명을 불러오지 못했지만 복습은 시작할 수 있어요.</Notice>}
-    <LerenButton title="추천 문제 복습 시작" disabled={busy} loading={busy} onPress={onStart} />
-    <Body muted>선택한 문항을 지정하는 API는 현재 없어요. 서버가 복습할 문제를 선정하므로 이 문항이 첫 번째로 나오지는 않을 수 있어요.</Body>
+    <LerenButton title="이 문항 다시 풀기" disabled={busy || (!item.bookmarked && item.wrongCount === 0)} loading={busy} onPress={onStart} />
     {error ? <Notice tone="error">{error}</Notice> : null}
     <LerenButton title="복습 노트로 돌아가기" variant="secondary" onPress={onBack} />
     <LinkRow title="AI 튜터에게 질문" onPress={() => router.push({ pathname: '/tutor', params: { concept: concept.data?.title ?? item.conceptCode } })} />
@@ -133,6 +132,11 @@ function Notebook({ initialFilter }: { initialFilter: ReviewFilter }) {
     if (!attempt) return;
     router.push({ pathname: '/review', params: { attemptId: attempt.attemptId } });
   };
+  const startSelected = async (item: ReviewItem) => {
+    if (start.busy || (!item.bookmarked && item.wrongCount === 0)) return;
+    const attempt = await start.run(REVIEW.selectedStart(item.questionId), selectedReviewAttempt(item.questionId), 'POST');
+    if (attempt) router.push({ pathname: '/review', params: { attemptId: attempt.attemptId } });
+  };
   const openMission = async (missionId: string) => {
     if (!session || start.busy) return;
     let attemptId = attemptsBySession.get(session)?.get(missionId);
@@ -150,7 +154,7 @@ function Notebook({ initialFilter }: { initialFilter: ReviewFilter }) {
   if (selected) return <ItemPreview
     item={selected} conceptTitle={label(selected)} onBack={() => setSelected(null)}
     onSaved={bookmarked => { setSelected({ ...selected, bookmarked }); refresh(); }}
-    onStart={() => void startRecommended()} busy={start.busy} error={start.error}
+    onStart={() => void startSelected(selected)} busy={start.busy} error={start.error}
   />;
 
   return <Screen title="복습 노트" tabs back>

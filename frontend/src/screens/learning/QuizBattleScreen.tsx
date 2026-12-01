@@ -1,4 +1,4 @@
-/** 응시 생성·복원과 서버 채점만 사용합니다. 제출 응답을 잃으면 같은 답·키로 재시도합니다. */
+/** 퀴즈 응시·채점과 명시적 응시 포기를 서버에 반영합니다. */
 import { randomUUID } from 'expo-crypto';
 import { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -8,13 +8,14 @@ import { heroImage } from '../../constants/heroImage';
 import Screen from '../../components/ui/Screen';
 import { Body, Empty, Heading, Notice } from '../../components/ui/Primitives';
 import { ApiStatus } from '../../components/ui/ApiStatus';
+import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import LerenButton from '../../components/common/LerenButton';
 import LerenCard from '../../components/common/LerenCard';
 import LerenOption from '../../components/common/LerenOption';
 import { useBackendAction } from '../../hooks/useBackend';
 import { useLearningQuery } from '../../hooks/useLearningQuery';
 import { useBackendProfile } from '../../context/BackendProfileContext';
-import { attemptDecoder, isLearningId, LEARNING_PATHS, stageDetailDecoder, submissionDecoder, submissionKey, type Submission } from '../../services/learningApi';
+import { abandonedAttemptDecoder, attemptDecoder, isLearningId, LEARNING_PATHS, quizStartRequest, stageDetailDecoder, submissionDecoder, submissionKey, type Submission } from '../../services/learningApi';
 
 type GrowthBefore = { level: number; totalExp: number };
 
@@ -26,7 +27,11 @@ export default function QuizBattleScreen() {
   const latestFeedback = feedback?.attemptId === attemptId ? feedback : null;
   const activeStageId = attempt.data?.stageId ?? latestFeedback?.stageId ?? stageId;
   const stage = useLearningQuery(isLearningId(activeStageId) ? LEARNING_PATHS.stage(activeStageId) : null, stageDetailDecoder);
+  const isBossStage = stage.data?.stageType === 'BOSS';
+  const isRelearn = stage.data?.progressStatus === 'PASSED' && !isBossStage;
   const action = useBackendAction();
+  const abandonment = useBackendAction();
+  const [confirmAbandon, setConfirmAbandon] = useState(false);
   const profile = useBackendProfile();
   const [selection, setSelection] = useState<{ questionId: string; choiceId: string } | null>(null);
   const [proof, setProof] = useState<{ submissionId: string; attemptId: string; questionId: string; choiceId: string; growthBefore?: GrowthBefore } | null>(null);
@@ -43,11 +48,10 @@ export default function QuizBattleScreen() {
   });
   const start = async () => {
     if (!stage.data || !stage.data.isUnlocked) return;
-    const isBoss = stage.data.stageType === 'BOSS';
-    const result = isBoss
-      ? await action.run(LEARNING_PATHS.bossStart(stage.data.stageId), attemptDecoder, 'POST', { mode: mode === 'retry' || stage.data.progressStatus === 'PASSED' ? 'RETRY' : 'START' })
-      : await action.run(LEARNING_PATHS.start(stage.data.stageId), attemptDecoder, 'POST');
-    if (result) router.replace({ pathname: '/quiz', params: { stageId: result.stageId, attemptId: result.attemptId, kind: isBoss ? 'boss' : 'normal' } });
+    // 현재 서버의 단계 상태로 시작 API를 선택합니다. 응시가 생성되면 응시 ID로 이어갑니다.
+    const { path, body } = quizStartRequest(stage.data, mode === 'retry');
+    const result = await action.run(path, attemptDecoder, 'POST', body);
+    if (result) router.replace({ pathname: '/quiz', params: { stageId: result.stageId, attemptId: result.attemptId, kind: isBossStage ? 'boss' : 'normal' } });
   };
   const question = attempt.data?.currentQuestion;
   const shownFeedback = latestFeedback?.quizId === question?.id ? latestFeedback : null;
@@ -56,6 +60,22 @@ export default function QuizBattleScreen() {
     ? latestFeedback : attempt.data;
   const selected = selection?.questionId === question?.id ? selection?.choiceId : null;
   const retryProof = proof?.attemptId === attempt.data?.attemptId && proof?.questionId === question?.id ? proof : null;
+  // 서버 문항이 내려가 응시 조회가 503이어도, 알려진 응시 ID로 포기할 수 있습니다.
+  const canAbandon = (attempt.data?.status === 'IN_PROGRESS' || attempt.httpStatus === 503)
+    && (!latestFeedback || latestFeedback.status === 'IN_PROGRESS');
+  const returnToMap = () => {
+    if (stage.data && !isBossStage) router.replace({ pathname: '/steps', params: { topicId: stage.data.topicId } });
+    else router.replace('/explore');
+  };
+  // 화면 이탈은 이어 풀 수 있게 두고, 확인창에서 확정한 경우에만 서버 응시를 종료합니다.
+  const abandon = async () => {
+    if (!confirmAbandon || !isLearningId(attemptId) || !canAbandon || action.busy || abandonment.busy) return;
+    const result = await abandonment.run(LEARNING_PATHS.abandon(attemptId), abandonedAttemptDecoder, 'POST');
+    if (result) {
+      setConfirmAbandon(false);
+      returnToMap();
+    }
+  };
   const submit = async () => {
     if (!attempt.data || !question || shownFeedback || action.busy || (!selected && !retryProof)) return;
     // 첫 전송의 답을 고정합니다. 통신 오류 뒤 다른 답으로 바뀌어 중복 키 충돌이 나지 않게 합니다.
@@ -83,7 +103,7 @@ export default function QuizBattleScreen() {
         <LerenCard title={stage.data.title} description={stage.data.description ?? undefined} />
         <>
           <Body>최대 {stage.data.maxQuestionCount}문제</Body>
-          <LerenButton title={stage.data.stageType === 'BOSS' ? '보스 전투 시작·이어하기' : '퀴즈 시작·이어하기'} disabled={!stage.data.isUnlocked || action.busy} loading={action.busy} onPress={() => { void start(); }} />
+          <LerenButton title={isBossStage ? '보스 전투 시작·이어하기' : isRelearn ? '재학습 퀴즈 시작·이어하기' : '퀴즈 시작·이어하기'} disabled={!stage.data.isUnlocked || action.busy} loading={action.busy} onPress={() => { void start(); }} />
           {!stage.data.isUnlocked && <Notice>이전 단계 또는 선수 주제를 먼저 완료해 주세요.</Notice>}
         </>
       </>}
@@ -101,7 +121,10 @@ export default function QuizBattleScreen() {
       />}
       {attempt.data && <>
         <Body>{attempt.data.attemptNo}번째 도전 · 제출 {shownFeedback?.submittedCount ?? attempt.data.submittedCount}/{attempt.data.maxQuestionCount}{!stage.data && ` · HP ${shownFeedback?.hpAfter ?? attempt.data.hp}`}</Body>
-        {attempt.data.status !== 'IN_PROGRESS'
+        {attempt.data.status === 'ABANDONED' ? <>
+          <Notice>포기한 응시예요. 지도에서 다시 도전할 수 있어요.</Notice>
+          <LerenButton title="지도로 돌아가기" onPress={returnToMap} />
+        </> : attempt.data.status !== 'IN_PROGRESS'
           ? <LerenButton title="저장된 결과 보기" onPress={() => openResult(attempt.data!.attemptId)} />
           : question && <>
             <Heading>{question.title}</Heading>
@@ -124,6 +147,13 @@ export default function QuizBattleScreen() {
           </>}
       </>}
     </>}
+    {canAbandon && <LerenButton title="응시 포기" variant="secondary" disabled={action.busy || abandonment.busy} onPress={() => setConfirmAbandon(true)} />}
+    <ConfirmDialog visible={confirmAbandon} title="응시를 포기할까요?"
+      message="제출한 답안은 저장돼요. 다시 도전하면 새 응시가 시작돼요."
+      cancelLabel="계속 풀기" confirmLabel="응시 포기" busy={abandonment.busy}
+      onCancel={() => setConfirmAbandon(false)} onConfirm={() => { void abandon(); }}>
+      {!!abandonment.error && <Notice tone="error">{abandonment.error}</Notice>}
+    </ConfirmDialog>
     {!!action.error && <Notice tone="error">{action.error}</Notice>}
     <Body muted>문제마다 한 번씩 답을 제출할 수 있어요.</Body>
   </Screen>;
