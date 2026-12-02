@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { backendRequest, memberDecoder } from '../src/services/backend.ts';
-import { topicsDecoder, stagesDecoder, stageDetailDecoder, conceptDecoder, questionDecoder, attemptDecoder, resultDecoder,
+import { topicsDecoder, stagesDecoder, stageDetailDecoder, conceptDecoder, questionDecoder, attemptDecoder, resultDecoder, submissionDecoder,
   LEARNING_PATHS, fetchTopics, startAttempt, fetchAttempt, fetchResult, submitLearningAnswer, submissionKey,
   quizStartRequest, growthDecoder, rewardHistoryDecoder, resultRewardsDecoder, abandonedAttemptDecoder } from '../src/services/learningApi.ts';
 import { REVIEW, selectedReviewAttempt } from '../src/services/reviewApi.ts';
@@ -30,12 +30,30 @@ test('Stage의 공개 개념과 개념 카드의 서버 정렬을 사용한다',
   assert.deepEqual(result.cards.map(c=>c.pageNo),[1,2]);
 });
 test('제출 전 문제에 정답·해설을 보관하지 않고 잘못된 선택지와 응시를 거절한다', () => {
-  const parsed=questionDecoder({...question,answer:0,explanation:'유출 금지',choices:question.choices.map(c=>({...c,isCorrect:true}))});
-  assert.equal(parsed.explanation,undefined); assert.equal(parsed.answer,undefined); assert.equal(parsed.choices[0].isCorrect,undefined);
+  const parsed = questionDecoder({ ...question, answer: 0, explanation: '제출 후 공개', choiceFeedbacks: [],
+    choices: question.choices.map(choice => ({ ...choice, isCorrect: true, feedbackText: '제출 후 공개' })) });
+  assert.deepEqual(parsed, question);
   assert.throws(()=>questionDecoder({...question,choices:question.choices.slice(0,2)}));
   assert.throws(()=>attemptDecoder({...attempt,currentQuestion:null}));
   assert.throws(()=>resultDecoder(attempt));
   assert.equal(resultDecoder({...attempt,status:'PASSED',currentQuestion:null,submittedCount:2,correctCount:2,hp:0,rewardGranted:true}).rewardGranted,true);
+});
+test('일반 단계의 보기별 해설을 ID와 함께 보존하고 보스·이전 문항의 공통 해설도 읽는다', () => {
+  const choiceFeedbacks = [
+    { choiceId: uuid(6), isCorrect: false, feedbackText: null },
+    { choiceId: uuid(7), isCorrect: false, feedbackText: '다른 보기를 고른 경우의 설명' },
+    { choiceId: uuid(5), isCorrect: false, feedbackText: '선택한 보기가 틀린 이유' },
+    { choiceId: uuid(4), isCorrect: true, feedbackText: null },
+  ];
+  const wrong = { ...answer, isCorrect: false, choiceId: uuid(5), correctCount: 0, hpAfter: 2, choiceFeedbacks };
+  assert.deepEqual(submissionDecoder(wrong), wrong);
+  const correct = { ...answer, choiceFeedbacks };
+  assert.deepEqual(submissionDecoder(correct), correct);
+  const missingTexts = { ...wrong, choiceFeedbacks: choiceFeedbacks.map(entry => ({ ...entry, feedbackText: null })) };
+  assert.deepEqual(submissionDecoder(missingTexts), missingTexts);
+  assert.deepEqual(submissionDecoder(answer), answer);
+  assert.throws(() => submissionDecoder({ ...wrong, choiceFeedbacks: [choiceFeedbacks[0], ...choiceFeedbacks.slice(0, 3)] }));
+  assert.throws(() => submissionDecoder({ ...wrong, choiceId: uuid(4) }));
 });
 test('목록 조회·응시 시작·복원·결과 조회는 정확한 EC2 경로를 쓰고 시작 본문을 만들지 않는다', async t => {
   const calls=[];
