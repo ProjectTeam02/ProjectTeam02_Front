@@ -1,6 +1,6 @@
 /** 실제 백엔드 계약과 인증 요청을 모읍니다. 실패·깨진 응답을 빈 데이터로 바꾸지 않습니다. */
 import { getAuthenticatedApiBaseUrl } from './apiConfig.ts';
-import { assertAiRequestAllowed } from './aiRequestPolicy.ts';
+import { assertAiRequestAllowed, TUTOR_MESSAGES_PATH } from './aiRequestPolicy.ts';
 
 export class BackendError extends Error {
   readonly status: number;
@@ -21,7 +21,7 @@ const titleRef = (v: unknown): (Obj & { title: string }) | null => v === null ? 
 
 /** 타임아웃·화면 이탈을 취소하며, 인증 요청을 다른 주소로 자동 재전송하지 않습니다. */
 export async function backendRequest<T>(token: string, path: string, decode: Decoder<T>, options: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal; idempotencyKey?: string } = {}): Promise<T> {
-  // 연결 확인 중에는 UI를 우회해도 유료 생성 요청을 네트워크 전송 전에 막습니다.
+  // 생성 도구의 설정은 요청을 전송하기 전에 검사합니다.
   assertAiRequestAllowed(path, options.method ?? 'GET');
   const origin = getAuthenticatedApiBaseUrl();
   if (!token) throw new BackendError('로그인이 필요합니다.', 401);
@@ -33,7 +33,9 @@ export async function backendRequest<T>(token: string, path: string, decode: Dec
   options.signal?.addEventListener('abort', cancel, { once: true });
   if (options.signal?.aborted) controller.abort();
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 15000);
+  // 튜터 백엔드는 모델 응답을 기본 50초까지 기다리므로 채팅 요청에는 전송 여유를 더합니다.
+  const timeoutMs = path === TUTOR_MESSAGES_PATH && options.method === 'POST' ? 60_000 : 15_000;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
   try {
     const response = await fetch(`${origin}${path}`, { method: options.method ?? 'GET', redirect: 'error', signal: controller.signal,
       headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}) },

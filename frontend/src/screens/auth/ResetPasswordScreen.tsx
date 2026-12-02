@@ -18,6 +18,11 @@ type Step = 'email' | 'sent' | 'password' | 'complete';
 export default function ResetPasswordScreen() {
   const params = useLocalSearchParams<{ token?: string; resetToken?: string }>();
   const token = typeof params.resetToken === 'string' ? params.resetToken : typeof params.token === 'string' ? params.token : '';
+  // 같은 화면에서 다른 링크가 열려도 기존 요청의 완료 상태나 입력한 비밀번호를 가져오지 않습니다.
+  return <ResetPasswordForm key={token} token={token} />;
+}
+
+function ResetPasswordForm({ token }: { token: string }) {
   const [step, setStep] = useState<Step>(token ? 'password' : 'email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

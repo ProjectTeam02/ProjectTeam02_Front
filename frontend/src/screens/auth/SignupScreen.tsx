@@ -71,18 +71,20 @@ export default function SignupScreen({ onSignup, onLogin, onBack }: SignupScreen
     }
   };
 
-  const continueAfterSignup = () => {
+  const continueAfterSignup = async () => {
     if (!created?.sessionReady || onLogin) { goToLogin(); return; }
     // 같은 버튼을 다시 탭해도 이미 넘긴 세션으로 로그인 화면을 열지 않습니다.
     const session = signupSession.current;
-    if (!session) return;
+    if (!session || pending.current) return;
+    pending.current = true;
+    setBusy(true);
     try {
-      completeSignup(session);
+      await completeSignup(session);
       signupSession.current = null;
       router.replace('/jobs');
     } catch (cause) {
       setFailure({ kind: 'form', message: cause instanceof Error ? cause.message : '잠시 후 다시 시도해 주세요.' });
-    }
+    } finally { pending.current = false; setBusy(false); }
   };
 
   if (created) {
@@ -95,7 +97,7 @@ export default function SignupScreen({ onSignup, onLogin, onBack }: SignupScreen
           description={canChooseJob ? '검사·마법사·궁수 중 함께할 직업을 골라 주세요.' : '로그인하면 함께할 직업을 선택할 수 있어요.'} />
         {failure?.kind === 'form' && <Notice tone="error">{failure.message}</Notice>}
         <LerenButton title={canChooseJob ? '직업 선택하기' : '로그인하기'} textStyle={authButtonText}
-          style={styles.nextButton} onPress={continueAfterSignup} />
+          style={styles.nextButton} loading={busy} onPress={continueAfterSignup} />
         <Text style={styles.tip}>직업은 나중에 마이페이지에서도 바꿀 수 있어요.</Text>
       </Screen>
     );

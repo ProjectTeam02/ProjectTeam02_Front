@@ -34,7 +34,7 @@ function AuthenticatedScreens() {
       <Stack.Screen name="jobs" />
       <Stack.Screen name="auth/callback" />
       <Stack.Protected guard={!!session}>
-        {['home', 'explore', 'steps', 'lesson', 'quiz', 'result', 'learning-detail', 'review', 'tutor', 'mypage', 'growth', 'calendar', 'statistics', 'wardrobe', 'shop', 'settings', 'profile', 'notifications', 'connections'].map((name) => <Stack.Screen key={name} name={name} />)}
+        {['home', 'explore', 'steps', 'lesson', 'quiz', 'result', 'learning-detail', 'review', 'tutor', 'mypage', 'my-learning', 'growth', 'calendar', 'statistics', 'wardrobe', 'shop', 'settings', 'profile', 'notifications', 'connections'].map((name) => <Stack.Screen key={name} name={name} />)}
       </Stack.Protected>
     </Stack>
   </LearningProgressProvider></PushNotificationProvider></BackendProfileProvider>;

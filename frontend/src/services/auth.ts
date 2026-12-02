@@ -58,26 +58,47 @@ export async function login(
   }
 }
 
-/** 기존 서버의 로그아웃 API로 세션을 폐기합니다. 연결 실패 시 화면에서 재시도를 안내합니다. */
-export async function logout(accessToken: string): Promise<void> {
+/** 로그아웃과 그에 필요한 토큰 회전은 같은 origin의 Bearer/JSON 계약으로만 처리합니다. */
+async function endSessionRequest(path: string, options: RequestInit): Promise<LoginResponse | null> {
   const baseUrl = getAuthenticatedApiBaseUrl();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const response = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+    const response = await fetch(`${baseUrl}/api/v1/auth/${path}`, {
+      ...options,
       method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}` },
+      credentials: 'omit',
       signal: controller.signal,
       // 세션 폐기 요청도 원래 API 주소에서만 처리합니다.
       redirect: 'error',
     });
-    // 만료·폐기된 토큰이면 앱에 남은 인증 상태도 정리할 수 있습니다.
-    if (response.status === 401) return;
-    const body: { success?: boolean; message?: string } = await response.json();
+    if (response.status === 401) return null;
+    const body: LoginResponse = await response.json();
     if (!response.ok || body.success !== true) throw new Error(body.message || '로그아웃하지 못했어요. 다시 시도해 주세요.');
+    return body;
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw new Error('서버 응답 시간이 초과됐어요. 다시 시도해 주세요.');
     if (error instanceof TypeError) throw new Error('서버 연결을 확인하고 로그아웃을 다시 시도해 주세요.');
     throw error;
   } finally { clearTimeout(timeout); }
+}
+
+/** 서버가 세션과 사용자 기기 등록을 함께 비활성화했는지 반환합니다. */
+export async function logout(accessToken: string): Promise<boolean> {
+  const result = await endSessionRequest('logout', { headers: { Authorization: `Bearer ${accessToken}` } });
+  return result !== null;
+}
+
+/** 로그아웃·계정 전환의 서버 해제 요청에서 접근 토큰만 만료된 경우 한 번 갱신해 다시 시도합니다. */
+export async function endSessionWithRefresh(session: LoginResult, deactivate: (accessToken: string) => Promise<boolean>,
+  onRotation: (session: LoginResult) => void): Promise<boolean> {
+  if (await deactivate(session.accessToken)) return true;
+  const response = await endSessionRequest('refresh', {
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: session.refreshToken }),
+  });
+  if (!response) return false;
+  const rotated = parseLoginResponse(response);
+  if (rotated.user.userId !== session.user.userId) throw new Error('로그아웃할 계정의 세션을 확인할 수 없습니다.');
+  onRotation(rotated);
+  return deactivate(rotated.accessToken);
 }

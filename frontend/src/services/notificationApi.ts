@@ -5,7 +5,7 @@ import * as Device from 'expo-device';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import type { DevicePushToken, NotificationPermissionsStatus } from 'expo-notifications';
-import { backendRequest, object, bool, str } from './backend';
+import { BackendError, backendRequest, object, bool, str } from './backend';
 
 const DEVICE_PATH = '/api/v1/users/me/devices';
 const DEVICE_UUID_KEY = 'leren-device-uuid';
@@ -13,9 +13,13 @@ const DEVICE_UUID_KEY = 'leren-device-uuid';
 export type PushPermission = { granted: boolean; canAskAgain: boolean };
 export type PushRegistration = PushPermission & { registered: boolean };
 
-export function supportsRemotePush(): boolean {
-  return (Platform.OS === 'ios' || Platform.OS === 'android') &&
-    Device.isDevice && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
+export function remotePushUnavailableReason(): string | null {
+  if ((Platform.OS !== 'ios' && Platform.OS !== 'android') || !Device.isDevice ||
+      Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return '설치된 모바일 앱과 실제 기기가 필요해요.';
+  if (Platform.OS === 'android' && Constants.expoConfig?.extra?.androidPushConfigured !== true) {
+    return '이 Android 빌드에는 푸시 알림 설정이 포함되지 않았어요.';
+  }
+  return null;
 }
 
 let uuidTask: Promise<string> | undefined;
@@ -48,6 +52,8 @@ let activeToken: string | null = null;
 let generation = 0;
 let queue: Promise<unknown> = Promise.resolve();
 let activeWrite: Promise<unknown> | null = null;
+let nativePushStopped = false;
+let nativeStop: Promise<void> | null = null;
 
 export function activatePushSession(accessToken: string): void {
   if (activeToken === accessToken) return;
@@ -73,6 +79,37 @@ export function resumeDeviceSync(accessToken: string): void {
   activatePushSession(accessToken);
 }
 
+/** 두 인증 토큰이 모두 만료되어 서버 기기를 해제할 수 없을 때 이 설치의 네이티브 수신을 중단합니다. */
+export async function stopExpiredSessionPush(): Promise<void> {
+  if (remotePushUnavailableReason()) return;
+  nativePushStopped = true;
+  if (!nativeStop) {
+    nativeStop = (async () => {
+      const notifications = await import('expo-notifications');
+      try { await notifications.setAutoServerRegistrationEnabledAsync(false); }
+      finally { await notifications.unregisterForNotificationsAsync(); }
+    })().finally(() => { nativeStop = null; });
+  }
+  await nativeStop;
+}
+
+/** 계정을 바로 바꿀 때는 이전 계정의 다른 기기를 유지하고 이 설치만 해제합니다. */
+export async function detachPushDevice(accessToken: string): Promise<boolean> {
+  if (remotePushUnavailableReason()) return true;
+  const uuid = await SecureStore.getItemAsync(DEVICE_UUID_KEY);
+  if (!uuid) return true;
+  try {
+    await backendRequest(accessToken, `${DEVICE_PATH}/${encodeURIComponent(uuid)}`, value => {
+      const result = object(value);
+      if (result.deviceUuid !== uuid || result.isActive !== false) throw new Error('이전 계정의 기기 해제를 확인하지 못했어요.');
+    }, { method: 'DELETE' });
+    return true;
+  } catch (error) {
+    if (!(error instanceof BackendError) || error.status !== 401) throw error;
+    return false;
+  }
+}
+
 function withTimeout<T>(task: Promise<T>, milliseconds: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   const timeout = new Promise<never>((_, reject) => {
@@ -88,7 +125,7 @@ async function registerDevice(
   onPermission: (permission: PushPermission) => void,
   devicePushToken?: DevicePushToken,
 ): Promise<PushRegistration | null> {
-  if (!isCurrent() || !supportsRemotePush()) return null;
+  if (!isCurrent() || remotePushUnavailableReason()) return null;
   const Notifications = await import('expo-notifications');
   if (!isCurrent()) return null;
 
@@ -117,9 +154,17 @@ async function registerDevice(
   if (permissionState.granted) {
     const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
     if (typeof projectId !== 'string' || !projectId) throw new Error('Expo 프로젝트 ID가 설정되지 않았어요.');
-    const result = await withTimeout(Notifications.getExpoPushTokenAsync({
+    if (nativeStop) await nativeStop;
+    if (!isCurrent()) return null;
+    nativePushStopped = false;
+    const tokenRequest = Notifications.getExpoPushTokenAsync({
       projectId, ...(devicePushToken ? { devicePushToken } : {}),
-    }), 20000);
+    }).then(async token => {
+      // SDK는 토큰 조회 성공 시 자동 갱신을 다시 켭니다. 로그아웃 뒤 늦게 완료된 경우 수신 중단을 다시 적용합니다.
+      if (nativePushStopped) await stopExpiredSessionPush();
+      return token;
+    });
+    const result = await withTimeout(tokenRequest, 20000);
     pushToken = result.data;
   }
   if (!isCurrent()) return null;

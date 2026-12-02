@@ -11,11 +11,9 @@ import LerenInput from '../../components/common/LerenInput';
 import LerenCard from '../../components/common/LerenCard';
 import { useBackend, useBackendAction } from '../../hooks/useBackend';
 import { isLearningId } from '../../services/learningApi';
-import { isAiGenerationEnabled } from '../../services/aiRequestPolicy';
+import { TUTOR_MESSAGES_PATH } from '../../services/aiRequestPolicy';
 import { PATHS, conversationsDecoder, conversationDecoder, messagesDecoder, answerDecoder, usageDecoder, dependenciesDecoder } from '../../services/backend';
 export default function TutorScreen() {
-  // EC2 연결 상태와 실제 튜터 생성 허용 여부는 별도로 관리합니다.
-  const aiRequestsEnabled = isAiGenerationEnabled();
   const params = useLocalSearchParams<{ question?: string; concept?: string; stageId?: string }>();
   const [showHistory, setShowHistory] = useState(false);
   const [input, setInput] = useState(params.question ?? '');
@@ -33,15 +31,15 @@ export default function TutorScreen() {
   const create = async () => { const result = await action.run(PATHS.conversations, conversationDecoder, 'POST', { entryPoint: 'NAV' }); if (result) { select(result.conversationId); setConversationPage(1); conversations.reload(); setNotice('새 대화를 시작했어요.'); } };
   const send = async () => {
     const question = input.trim();
-    if (!aiRequestsEnabled || !conversation || !question || question.length > 4000 || action.busy || health.data?.fastapi !== 'CONNECTED' || !usage.data || usage.data.remaining <= 0) return;
+    if (!conversation || !question || question.length > 4000 || action.busy || health.data?.fastapi !== 'CONNECTED' || !usage.data || usage.data.remaining <= 0) return;
     // 응답을 잃고 같은 질문을 재전송해도 서버에 중복 메시지를 만들지 않도록 같은 식별자를 유지합니다.
     if (request.current?.question !== question || request.current.conversation !== conversation) request.current = { conversation, question, id: `app-${Date.now()}-${Math.random().toString(36).slice(2)}` };
     setNotice('');
-    const result = await action.run('/api/v1/tutor/messages', answerDecoder, 'POST', { conversationId: conversation, question, modelTier: 'BASIC', clientMessageId: request.current.id });
+    const result = await action.run(TUTOR_MESSAGES_PATH, answerDecoder, 'POST', { conversationId: conversation, question, modelTier: 'BASIC', clientMessageId: request.current.id });
     messages.reload(); usage.reload();
     if (result) { setInput(''); request.current = null; setNotice('답변이 도착했어요.'); setMessagePage(Math.max(1, Math.ceil(((messages.data?.total ?? 0) + (result.duplicate ? 0 : 2)) / 20))); }
   };
-  const canSend = aiRequestsEnabled && !action.busy && !!input.trim() && input.trim().length <= 4000
+  const canSend = !action.busy && !!input.trim() && input.trim().length <= 4000
     && health.data?.fastapi === 'CONNECTED' && !!usage.data && usage.data.remaining > 0;
   const composer = <>
     <Row style={s.composeRow}>
@@ -90,8 +88,7 @@ export default function TutorScreen() {
       </>}
       {!conversation && <Row style={s.suggestions}>{['기회비용이 뭔가요?', '돈의 역할이 궁금해요'].map(q => <Chip label={q} key={q} onPress={() => setInput(q)} />)}</Row>}
       {!conversation && composer}
-      {!aiRequestsEnabled ? <Notice>지금은 이전 대화를 읽을 수 있어요. 새 질문 전송은 준비 중이에요.</Notice>
-        : health.data && health.data.fastapi !== 'CONNECTED' && <Notice>튜터가 잠시 응답할 수 없어요. 잠시 후 다시 시도해 주세요.</Notice>}
+      {health.data && health.data.fastapi !== 'CONNECTED' && <Notice>튜터가 잠시 응답할 수 없어요. 잠시 후 다시 시도해 주세요.</Notice>}
       {usage.status !== 'success' && <ApiStatus resource={usage} label="질문 한도" />}
       {health.status !== 'success' && <ApiStatus resource={health} label="튜터 상태" />}
       {conversation && action.busy && <Body muted>튜터가 답변을 작성하고 있어요…</Body>}
