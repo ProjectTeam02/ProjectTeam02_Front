@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 import { ChevronLeft } from 'lucide-react-native';
 import { Notice } from './Primitives';
+import LerenIcon from '../common/LerenIcon';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, usePathname, type Href } from 'expo-router';
@@ -10,13 +11,14 @@ import { COLORS, LAYOUT, TYPOGRAPHY } from '../../constants/theme';
 interface ScreenProps {
   title: string; children: ReactNode; back?: boolean; tabs?: boolean;
   illustratedStage?: boolean; footer?: ReactNode; scroll?: boolean; right?: ReactNode; onBack?: () => void; preview?: boolean; }
+// 하단 탭 아이콘은 Figma 26-01의 공통 선형 아이콘과 맞춥니다.
 const TABS = [
-  { path: '/home', label: '홈', icon: '⌂' },
-  { path: '/explore', label: '탐험', icon: '◇' },
-  { path: '/review', label: '복습', icon: '✓' },
-  { path: '/tutor', label: 'AI 질문', icon: '✦' },
-  { path: '/mypage', label: '마이', icon: '○' },
-];
+  { path: '/home', label: '홈', icon: 'House' },
+  { path: '/explore', label: '탐험', icon: 'Map' },
+  { path: '/review', label: '복습', icon: 'BookOpenCheck' },
+  { path: '/tutor', label: 'AI 질문', icon: 'MessageSquareMore' },
+  { path: '/mypage', label: '마이', icon: 'UserRound' },
+] as const;
 
 // 390 × 844 프레임의 본문 스크롤 영역 안쪽 여백. 상태 표시줄은 기기 안전 영역이 담당합니다.
 const bodySpacing: Record<string, ViewStyle> = {
@@ -73,9 +75,9 @@ export default function Screen({ title, children, back = true, tabs = false, foo
               const active = pathname === tab.path || (tab.path === '/mypage' && ['/wardrobe', '/shop', '/settings', '/notifications', '/profile', '/statistics', '/calendar', '/learning-detail', '/jobs'].includes(pathname)) || (tab.path === '/explore' && ['/steps', '/lesson', '/quiz', '/result'].includes(pathname));
               // 하위 학습 화면도 탐험 탭을 강조하지만, 탭을 누르면 탐험 목록으로 돌아가야 합니다.
               return (
-                <Pressable key={tab.path} accessibilityRole="tab" accessibilityLabel={tab.label} accessibilityState={{ selected: active }} onPress={() => { if (pathname !== tab.path) router.replace(tab.path as Href); }} style={styles.tab}>
+                <Pressable key={tab.path} accessibilityRole="tab" accessibilityLabel={tab.label} aria-selected={active} onPress={() => { if (pathname !== tab.path) router.replace(tab.path as Href); }} style={styles.tab}>
                   <View style={[styles.iconSlot, active && styles.selectedTab]}>
-                    <Text style={[styles.tabIcon, active && styles.active]}>{tab.icon}</Text>
+                    <LerenIcon name={tab.icon} size={22} color={active ? COLORS.primary : COLORS.muted} strokeWidth={1.9} />
                   </View>
                   <Text style={[styles.tabLabel, active && styles.active]}>{tab.label}</Text>
                 </Pressable>
@@ -115,5 +117,5 @@ const styles = StyleSheet.create({
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, minHeight: 44 },
   iconSlot: { width: 48, maxWidth: '100%', minHeight: 26, alignItems: 'center', justifyContent: 'center', borderRadius: 13 },
   selectedTab: { backgroundColor: COLORS.soft },
-  tabIcon: { fontSize: 22, lineHeight: 26, includeFontPadding: false, color: COLORS.muted }, tabLabel: { ...TYPOGRAPHY.micro, color: COLORS.muted }, active: { color: COLORS.primary },
+  tabLabel: { ...TYPOGRAPHY.micro, color: COLORS.muted }, active: { color: COLORS.primary },
 });
