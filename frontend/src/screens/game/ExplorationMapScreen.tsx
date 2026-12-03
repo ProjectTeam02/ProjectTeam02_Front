@@ -126,7 +126,8 @@ function RegionHotspot({
   const { label, width: badgeWidth, color, Icon } = MAP_BADGES_BY_STATUS[status];
   const title = MAP_TITLES[number];
   const landmarkSize = LANDMARK_SIZE * scale;
-  const lockedFilterId = 'map-locked-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const hasColor = status === 'available' || status === 'in_progress' || status === 'complete';
+  const mutedFilterId = 'map-muted-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
 
   const onPress = () => {
     if (status === 'loading') return;
@@ -192,16 +193,16 @@ function RegionHotspot({
         },
       ]}
     >
-      {status === 'locked' ? (
-        // 잠긴 지역은 Figma와 같이 채도를 낮추고, 같은 원본 이미지를 지형 위에 78% 불투명도로 표시합니다.
+      {!hasColor ? (
+        // 입장 가능 여부가 확인되기 전에도 잠긴 지역과 같은 채도로 표시합니다.
         <Svg width={landmarkSize} height={landmarkSize} accessible={false}>
           <Defs>
-            <Filter id={lockedFilterId}>
+            <Filter id={mutedFilterId}>
               <FeColorMatrix type="saturate" values={[0]} />
             </Filter>
           </Defs>
           <SvgImage href={mapLandmarks[number]} width={landmarkSize} height={landmarkSize}
-            opacity={0.78} filter={`url(#${lockedFilterId})`} />
+            opacity={0.78} filter={`url(#${mutedFilterId})`} />
         </Svg>
       ) : (
         <Image
