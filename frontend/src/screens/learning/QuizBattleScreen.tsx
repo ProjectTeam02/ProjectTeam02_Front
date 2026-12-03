@@ -1,68 +1,130 @@
-/** 응시 생성·복원과 서버 채점만 사용합니다. 제출 응답을 잃으면 같은 답·키로 재시도합니다. */
+/** 퀴즈 응시·채점과 명시적 응시 포기를 서버에 반영합니다. */
+import { randomUUID } from 'expo-crypto';
 import { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
+import ReviewBookmark from '../../components/game/ReviewBookmark';
+import BattleScene from '../../components/game/BattleScene';
+import { heroImage } from '../../constants/heroImage';
 import Screen from '../../components/ui/Screen';
 import { Body, Empty, Heading, Notice } from '../../components/ui/Primitives';
 import { ApiStatus } from '../../components/ui/ApiStatus';
+import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import LerenButton from '../../components/common/LerenButton';
 import LerenCard from '../../components/common/LerenCard';
 import LerenOption from '../../components/common/LerenOption';
 import { useBackendAction } from '../../hooks/useBackend';
 import { useLearningQuery } from '../../hooks/useLearningQuery';
 import { useBackendProfile } from '../../context/BackendProfileContext';
-import { attemptDecoder, isLearningId, LEARNING_PATHS, stageDetailDecoder, submissionDecoder, submissionKey, type Submission } from '../../services/learningApi';
+import { abandonedAttemptDecoder, attemptDecoder, isLearningId, LEARNING_PATHS, quizStartRequest, stageDetailDecoder, submissionDecoder, submissionKey, type Submission } from '../../services/learningApi';
+
+type GrowthBefore = { level: number; totalExp: number };
 
 export default function QuizBattleScreen() {
-  const { stageId, attemptId } = useLocalSearchParams<{ stageId?: string; attemptId?: string }>();
-  const attempt = useLearningQuery(isLearningId(attemptId) ? LEARNING_PATHS.attempt(attemptId) : null, attemptDecoder);
-  const activeStageId = attempt.data?.stageId ?? stageId;
+  const { stageId, attemptId, kind, mode } = useLocalSearchParams<{ stageId?: string; attemptId?: string; kind?: string; mode?: string }>();
+  const boss = kind === 'boss';
+  const attempt = useLearningQuery(isLearningId(attemptId) ? (boss ? LEARNING_PATHS.bossAttempt(attemptId) : LEARNING_PATHS.attempt(attemptId)) : null, attemptDecoder);
+  const [feedback, setFeedback] = useState<(Submission & { stageId: string; growthBefore?: GrowthBefore }) | null>(null);
+  const latestFeedback = feedback?.attemptId === attemptId ? feedback : null;
+  const activeStageId = attempt.data?.stageId ?? latestFeedback?.stageId ?? stageId;
   const stage = useLearningQuery(isLearningId(activeStageId) ? LEARNING_PATHS.stage(activeStageId) : null, stageDetailDecoder);
+  const isBossStage = stage.data?.stageType === 'BOSS';
+  const isRelearn = stage.data?.progressStatus === 'PASSED' && !isBossStage;
   const action = useBackendAction();
+  const abandonment = useBackendAction();
+  const [confirmAbandon, setConfirmAbandon] = useState(false);
   const profile = useBackendProfile();
   const [selection, setSelection] = useState<{ questionId: string; choiceId: string } | null>(null);
-  const [feedback, setFeedback] = useState<Submission | null>(null);
-  const [proof, setProof] = useState<{ attemptId: string; questionId: string; choiceId: string } | null>(null);
+  const [proof, setProof] = useState<{ submissionId: string; attemptId: string; questionId: string; choiceId: string; growthBefore?: GrowthBefore } | null>(null);
   if ((attemptId !== undefined && !isLearningId(attemptId)) || (!attemptId && !isLearningId(stageId))) {
     return <Screen title="퀴즈" tabs><Empty title="학습할 단계를 선택해 주세요" action="경제 탐험 보기" onPress={() => router.replace('/explore')} /></Screen>;
   }
-  const openResult = (id: string) => router.replace({ pathname: '/result', params: { attemptId: id } });
+  // 새로 채점된 결과에서만 제출 직전의 실제 성장 정보를 결과 화면으로 전달합니다.
+  const openResult = (id: string, growthBefore?: GrowthBefore) => router.replace({
+    pathname: '/result',
+    params: {
+      attemptId: id, kind: boss ? 'boss' : 'normal',
+      ...(growthBefore ? { levelBefore: String(growthBefore.level), expBefore: String(growthBefore.totalExp) } : {}),
+    },
+  });
   const start = async () => {
-    if (!stage.data || !stage.data.isUnlocked || stage.data.stageType !== 'NORMAL') return;
-    const result = await action.run(LEARNING_PATHS.start(stage.data.stageId), attemptDecoder, 'POST');
-    if (result) router.replace({ pathname: '/quiz', params: { stageId: result.stageId, attemptId: result.attemptId } });
+    if (!stage.data || !stage.data.isUnlocked) return;
+    // 현재 서버의 단계 상태로 시작 API를 선택합니다. 응시가 생성되면 응시 ID로 이어갑니다.
+    const { path, body } = quizStartRequest(stage.data, mode === 'retry');
+    const result = await action.run(path, attemptDecoder, 'POST', body);
+    if (result) router.replace({ pathname: '/quiz', params: { stageId: result.stageId, attemptId: result.attemptId, kind: isBossStage ? 'boss' : 'normal' } });
   };
   const question = attempt.data?.currentQuestion;
-  const shownFeedback = feedback?.attemptId === attempt.data?.attemptId && feedback?.quizId === question?.id ? feedback : null;
+  const shownFeedback = latestFeedback?.quizId === question?.id ? latestFeedback : null;
+  // 다음 문제 조회 중에도 이번 응시의 마지막 채점 결과로 전투 위치를 유지합니다.
+  const battleProgress = latestFeedback && latestFeedback.submittedCount > (attempt.data?.submittedCount ?? -1)
+    ? latestFeedback : attempt.data;
   const selected = selection?.questionId === question?.id ? selection?.choiceId : null;
   const retryProof = proof?.attemptId === attempt.data?.attemptId && proof?.questionId === question?.id ? proof : null;
+  // 서버 문항이 내려가 응시 조회가 503이어도, 알려진 응시 ID로 포기할 수 있습니다.
+  const canAbandon = (attempt.data?.status === 'IN_PROGRESS' || attempt.httpStatus === 503)
+    && (!latestFeedback || latestFeedback.status === 'IN_PROGRESS');
+  const returnToMap = () => {
+    if (stage.data && !isBossStage) router.replace({ pathname: '/steps', params: { topicId: stage.data.topicId } });
+    else router.replace('/explore');
+  };
+  // 화면 이탈은 이어 풀 수 있게 두고, 확인창에서 확정한 경우에만 서버 응시를 종료합니다.
+  const abandon = async () => {
+    if (!confirmAbandon || !isLearningId(attemptId) || !canAbandon || action.busy || abandonment.busy) return;
+    const result = await abandonment.run(LEARNING_PATHS.abandon(attemptId), abandonedAttemptDecoder, 'POST');
+    if (result) {
+      setConfirmAbandon(false);
+      returnToMap();
+    }
+  };
   const submit = async () => {
     if (!attempt.data || !question || shownFeedback || action.busy || (!selected && !retryProof)) return;
     // 첫 전송의 답을 고정합니다. 통신 오류 뒤 다른 답으로 바뀌어 중복 키 충돌이 나지 않게 합니다.
-    const pending = retryProof ?? { attemptId: attempt.data.attemptId, questionId: question.id, choiceId: selected! };
+    const member = profile.data;
+    const growthBefore = profile.status === 'success' && member?.level != null && member.totalExp != null
+      ? { level: member.level, totalExp: member.totalExp } : undefined;
+    const pending = retryProof ?? { submissionId: randomUUID(), attemptId: attempt.data.attemptId, questionId: question.id, choiceId: selected!, growthBefore };
     setProof(pending);
-    const result = await action.run(LEARNING_PATHS.submit(pending.questionId), submissionDecoder, 'POST',
+    const result = boss
+      ? await action.run(LEARNING_PATHS.bossAnswer(pending.attemptId), submissionDecoder, 'POST', {
+        submissionId: pending.submissionId, questionId: pending.questionId, choiceId: pending.choiceId,
+      })
+      : await action.run(LEARNING_PATHS.submit(pending.questionId), submissionDecoder, 'POST',
       { choiceId: pending.choiceId, attemptId: pending.attemptId }, submissionKey(pending.attemptId, pending.questionId));
     if (result) {
-      setFeedback(result); setProof(null);
+      setFeedback({ ...result, stageId: attempt.data.stageId, growthBefore: pending.growthBefore }); setProof(null);
       if (result.status !== 'IN_PROGRESS') profile.reload();
     }
   };
-  return <Screen title={stage.data?.title ?? '퀴즈 전투'} tabs>
+  return <Screen title={stage.data?.stageType === 'BOSS' ? '보스 전투' : '퀴즈 전투'} tabs>
     {!attemptId ? <>
       <ApiStatus resource={stage} label="퀴즈 단계" />
       {stage.data && <>
+        <BattleScene boss={stage.data.stageType === 'BOSS'} hero={heroImage(profile.data?.characterClass)} hp={stage.data.initialMonsterHp} maxHp={stage.data.initialMonsterHp} />
         <LerenCard title={stage.data.title} description={stage.data.description ?? undefined} />
-        {stage.data.stageType === 'NORMAL' ? <>
-          <Body>최대 {stage.data.maxQuestionCount}문제 · 몬스터 HP {stage.data.initialMonsterHp}</Body>
-          <LerenButton title="퀴즈 시작·이어하기" disabled={!stage.data.isUnlocked || action.busy} loading={action.busy} onPress={() => { void start(); }} />
+        <>
+          <Body>최대 {stage.data.maxQuestionCount}문제</Body>
+          <LerenButton title={isBossStage ? '보스 전투 시작·이어하기' : isRelearn ? '재학습 퀴즈 시작·이어하기' : '퀴즈 시작·이어하기'} disabled={!stage.data.isUnlocked || action.busy} loading={action.busy} onPress={() => { void start(); }} />
           {!stage.data.isUnlocked && <Notice>이전 단계 또는 선수 주제를 먼저 완료해 주세요.</Notice>}
-        </> : <Notice>현재는 일반 단계의 퀴즈만 지원합니다.</Notice>}
+        </>
       </>}
     </> : <>
       <ApiStatus resource={attempt} label="나의 응시" />
+      {stage.data && battleProgress && <BattleScene
+        key={attemptId}
+        boss={stage.data.stageType === 'BOSS'}
+        hero={heroImage(profile.data?.characterClass)}
+        hp={'hpAfter' in battleProgress ? battleProgress.hpAfter : battleProgress.hp}
+        maxHp={stage.data.initialMonsterHp}
+        progress={battleProgress}
+        maxAttacks={attempt.data?.maxQuestionCount ?? stage.data.maxQuestionCount}
+        feedback={shownFeedback}
+      />}
       {attempt.data && <>
-        <Body>{attempt.data.attemptNo}번째 도전 · 제출 {shownFeedback?.submittedCount ?? attempt.data.submittedCount}/{attempt.data.maxQuestionCount} · 남은 HP {shownFeedback?.hpAfter ?? attempt.data.hp}</Body>
-        {attempt.data.status !== 'IN_PROGRESS'
+        <Body>{attempt.data.attemptNo}번째 도전 · 제출 {shownFeedback?.submittedCount ?? attempt.data.submittedCount}/{attempt.data.maxQuestionCount}{!stage.data && ` · HP ${shownFeedback?.hpAfter ?? attempt.data.hp}`}</Body>
+        {attempt.data.status === 'ABANDONED' ? <>
+          <Notice>포기한 응시예요. 지도에서 다시 도전할 수 있어요.</Notice>
+          <LerenButton title="지도로 돌아가기" onPress={returnToMap} />
+        </> : attempt.data.status !== 'IN_PROGRESS'
           ? <LerenButton title="저장된 결과 보기" onPress={() => openResult(attempt.data!.attemptId)} />
           : question && <>
             <Heading>{question.title}</Heading>
@@ -72,19 +134,27 @@ export default function QuizBattleScreen() {
               onPress={() => setSelection({ questionId: question.id, choiceId: choice.id })} />)}
             {shownFeedback ? <>
               <Notice tone={shownFeedback.isCorrect ? 'success' : 'error'}>{shownFeedback.isCorrect ? '정답입니다.' : '오답입니다.'}</Notice>
+              <ReviewBookmark key={question.id} questionId={question.id} />
               <LerenCard title="해설" description={shownFeedback.explanation ?? '등록된 해설이 없습니다.'} />
               <LerenButton title={shownFeedback.status === 'IN_PROGRESS' ? '다음 문제' : '저장된 결과 보기'} onPress={() => {
-                if (shownFeedback.status === 'IN_PROGRESS') attempt.reload(); else openResult(shownFeedback.attemptId);
+                if (shownFeedback.status === 'IN_PROGRESS') attempt.reload(); else openResult(shownFeedback.attemptId, shownFeedback.growthBefore);
               }} />
             </> : <>
               <LerenButton title={retryProof ? '같은 답안 다시 전송' : '답 제출하기'} disabled={action.busy || (!selected && !retryProof)} loading={action.busy} onPress={() => { void submit(); }} />
               {!!retryProof && <Notice>이 답안의 저장 여부가 아직 확인되지 않았습니다. 같은 답으로 재시도하거나 응시를 다시 조회해 주세요.</Notice>}
-              <LerenButton title="서버의 현재 응시 다시 조회" variant="secondary" disabled={action.busy} onPress={attempt.reload} />
+              {!!retryProof && <LerenButton title="진행 상태 다시 확인" variant="secondary" disabled={action.busy} onPress={attempt.reload} />}
             </>}
           </>}
       </>}
     </>}
+    {canAbandon && <LerenButton title="응시 포기" variant="secondary" disabled={action.busy || abandonment.busy} onPress={() => setConfirmAbandon(true)} />}
+    <ConfirmDialog visible={confirmAbandon} title="응시를 포기할까요?"
+      message="제출한 답안은 저장돼요. 다시 도전하면 새 응시가 시작돼요."
+      cancelLabel="계속 풀기" confirmLabel="응시 포기" busy={abandonment.busy}
+      onCancel={() => setConfirmAbandon(false)} onConfirm={() => { void abandon(); }}>
+      {!!abandonment.error && <Notice tone="error">{abandonment.error}</Notice>}
+    </ConfirmDialog>
     {!!action.error && <Notice tone="error">{action.error}</Notice>}
-    <Body muted>답안을 제출하면 서버가 채점하고 완료 여부와 보상을 저장합니다.</Body>
+    <Body muted>문제마다 한 번씩 답을 제출할 수 있어요.</Body>
   </Screen>;
 }

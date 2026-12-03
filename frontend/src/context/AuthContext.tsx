@@ -6,11 +6,14 @@ import { createContext, useContext, useRef, useState, useCallback, type ReactNod
 import { Platform } from 'react-native';
 import { login, logout, type LoginResult } from '../services/auth';
 import { clearKakaoWebFlow, getKakaoWebFlow } from '../services/kakao';
+import { pauseDeviceSync, resumeDeviceSync } from '../services/notificationApi';
 
 interface AuthState {
   session: LoginResult | null;
   sessionRevision: number;
+  returningName?: string;
   signIn: (email: string, password: string) => Promise<void>;
+  completeSignup: (result: LoginResult) => void;
   startKakaoSignIn: () => Promise<void>;
   finishKakaoSignIn: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -20,8 +23,21 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<LoginResult | null>(null);
   const [sessionRevision, setSessionRevision] = useState(0);
+  const [returningName, setReturningName] = useState<string>();
   const pending = useRef(false);
   const kakaoCompletion = useRef<Promise<void> | null>(null);
+
+  // 로그인이나 가입으로 받은 세션은 같은 초기화 경로를 거쳐 메모리에만 반영합니다.
+  const startSession = useCallback((result: LoginResult) => {
+    setSession(result);
+    setSessionRevision(value => value + 1);
+  }, []);
+
+  const completeSignup = (result: LoginResult) => {
+    if (pending.current) throw new Error('인증 요청을 처리하고 있어요. 잠시 후 다시 시도해 주세요.');
+    kakaoCompletion.current = null;
+    startSession(result);
+  };
 
   /** 웹은 같은 탭으로 이동하고, 모바일은 인증 창의 복귀 결과를 기다려 세션을 반영합니다. */
   const startKakaoSignIn = async () => {
@@ -34,8 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       kakaoCompletion.current = (async () => {
         const { signInWithKakaoNative } = await import('../services/kakaoNative');
         const result = await signInWithKakaoNative();
-        setSession(result);
-        setSessionRevision(value => value + 1);
+        startSession(result);
       })();
       await kakaoCompletion.current;
     } finally { pending.current = false; }
@@ -50,21 +65,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       pending.current = true;
       try {
         const result = await getKakaoWebFlow().finish();
-        setSession(result);
-        setSessionRevision(value => value + 1);
+        startSession(result);
       } finally { clearKakaoWebFlow(); pending.current = false; }
     })();
     return kakaoCompletion.current;
-  }, []);
+  }, [startSession]);
 
   const signIn = async (email: string, password: string) => {
     if (pending.current) throw new Error('인증 요청을 처리하고 있어요. 잠시 후 다시 시도해 주세요.');
     pending.current = true;
     try {
       const result = await login(email, password);
-      setSession(result);
-      // 같은 계정으로 다시 들어와도 이전 사용 중 생긴 임시 학습 기록을 이어 붙이지 않습니다.
-      setSessionRevision((value) => value + 1);
+      startSession(result);
     } finally { pending.current = false; }
   };
 
@@ -72,14 +84,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!session || pending.current) return;
     pending.current = true;
     try {
+      // 기존 백엔드 로그아웃은 사용자 기기도 함께 비활성화합니다.
+      // 먼저 신규 PUT을 막고 이미 전송된 요청만 정리합니다.
+      await pauseDeviceSync(session.accessToken);
       await logout(session.accessToken);
       kakaoCompletion.current = null;
+      setReturningName(session.user.nickname);
       setSession(null);
       setSessionRevision((value) => value + 1);
+    } catch (error) {
+      // 로그아웃 실패 시 기존 로그인 상태를 유지하고 이후 재동기화를 허용합니다.
+      resumeDeviceSync(session.accessToken);
+      throw error;
     } finally { pending.current = false; }
   };
 
-  return <AuthContext.Provider value={{ session, sessionRevision, signIn, startKakaoSignIn, finishKakaoSignIn, signOut }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ session, returningName, sessionRevision, signIn, completeSignup, startKakaoSignIn, finishKakaoSignIn, signOut }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

@@ -1,23 +1,98 @@
-/** 실제 회원·성장·지갑·장착 조회를 표시합니다. null은 예시 레벨이나 코인으로 바꾸지 않습니다. */
+
+/** 피그마 19-01, 19-02: 기본·학습 전 마이페이지 */
+import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Screen from '../../components/ui/Screen';
-import { Body, Heading, LinkRow, Notice } from '../../components/ui/Primitives';
+import { Body, Heading, Row } from '../../components/ui/Primitives';
 import { ApiStatus } from '../../components/ui/ApiStatus';
+import LerenButton from '../../components/common/LerenButton';
+import LerenCharacter from '../../components/common/LerenCharacter';
+import LerenIcon from '../../components/common/LerenIcon';
+import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { useBackendProfile } from '../../context/BackendProfileContext';
-import LerenCard from '../../components/common/LerenCard';
+import { heroImage } from '../../constants/heroImage';
+import { getCostumeImage } from '../../constants/costumeImages';
+
+function Menu({ icon, title, subtitle, onPress }: { icon: React.ComponentProps<typeof LerenIcon>['name']; title: string; subtitle?: string; onPress: () => void }) {
+  return <Pressable onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, paddingHorizontal: 12, gap: 10 }}>
+    <LerenIcon name={icon} size={19} />
+    <Text style={{ ...TYPOGRAPHY.label, color: COLORS.ink, flex: 1 }}>{title}</Text>
+    {!!subtitle && <Text style={{ ...TYPOGRAPHY.micro, color: COLORS.muted }}>{subtitle}</Text>}
+    <LerenIcon name="ChevronRight" size={16} color={COLORS.muted} />
+  </Pressable>;
+}
+
+function MenuBox({ children }: { children: React.ReactNode }) {
+  return <View style={{ borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, overflow: 'hidden' }}>{children}</View>;
+}
+
 export default function MyPageScreen() {
-  const profile = useBackendProfile(); const p = profile.data;
-  return <Screen title="마이페이지" back tabs>
-    <ApiStatus resource={profile} label="내 회원 정보" />
-    {p && <><Heading>{p.nickname}</Heading><Body muted>{p.email}</Body>
-      <LerenCard title={`전체 레벨 ${p.level ?? '데이터 없음'} · 경제 레벨 ${p.economyLevel ?? '데이터 없음'}`} description={`보유 코인 ${p.coinBalance?.toLocaleString() ?? '데이터 없음'} · 완료 단계 ${p.completedStageCount}개\n직업: ${p.characterClass?.name ?? '데이터 없음'}\n장착: ${p.equippedCostumes.map(c => c.name ?? '이름 없음').join(', ') || '장착 데이터 없음'}`} />
-      {(p.level === null || p.coinBalance === null || p.characterClass === null || p.equippedCostumes.length === 0) && <Notice>API는 연결되었습니다. 성장·지갑·직업·장착 중 실제 값이 없는 항목은 ‘데이터 없음’으로 표시합니다.</Notice>}
+  const profile = useBackendProfile();
+  const p = profile.data;
+  const outfit = p?.equippedCostumes.find(c => c.name);
+  const portrait = getCostumeImage('', outfit?.name ?? undefined) ?? heroImage(p?.characterClass);
+  const empty = p?.completedStageCount === 0;
+
+  return <Screen title="마이페이지" tabs>
+    <ApiStatus resource={profile} label="내 정보" />
+    {!!p && <>
+      <View style={{ borderWidth: 1, borderColor: COLORS.line, borderRadius: 14, overflow: 'hidden' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', padding: 12, gap: 10 }}>
+          <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: COLORS.soft, alignItems: 'center', justifyContent: 'center' }}>
+            {!!portrait && <LerenCharacter source={portrait} size={48} />}
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={{ ...TYPOGRAPHY.heading, color: COLORS.ink }}>{p.nickname}</Text>
+            <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>{[p.characterClass?.name, outfit?.name].filter(Boolean).join(' · ') || '나의 캐릭터'}</Text>
+          </View>
+          <Pressable onPress={() => router.push('/profile')} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: 6 }}>
+            <LerenIcon name="Pencil" size={14} />
+            <Text style={{ ...TYPOGRAPHY.micro, color: COLORS.primary }}>프로필 수정</Text>
+          </Pressable>
+        </View>
+        <Pressable onPress={() => router.push('/shop')} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#F4F6FA', padding: 12, gap: 8 }}>
+          <LerenIcon name="Coins" size={20} />
+          <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted, flex: 1 }}>보유 코인</Text>
+          <Text style={{ ...TYPOGRAPHY.label, color: COLORS.ink }}>{p.coinBalance === null ? '확인 불가' : `${p.coinBalance.toLocaleString()} 코인`}</Text>
+          <Text style={{ ...TYPOGRAPHY.small, color: COLORS.primary, marginLeft: 8 }}>상점</Text>
+          <LerenIcon name="ChevronRight" size={16} />
+        </Pressable>
+      </View>
+      <Heading>내 학습</Heading>
+      {empty ? <View style={{ backgroundColor: COLORS.soft, borderRadius: 12, padding: 14, gap: 10 }}>
+        <Row>
+          <LerenIcon name="Flag" size={19} />
+          <Text style={{ ...TYPOGRAPHY.label, color: COLORS.ink }}>첫 탐험을 시작해 볼까요?</Text>
+        </Row>
+        <Body muted>단계를 마치면 이곳에 학습 기록이 쌓여요.</Body>
+        <LerenButton title="첫 탐험 시작하기" onPress={() => router.push('/explore')} />
+      </View> : <View style={{ flexDirection: 'row', backgroundColor: '#F4F6FA', borderRadius: 12, padding: 12 }}>
+        <Pressable onPress={() => router.push('/growth')} style={{ flex: 1, gap: 5, borderRightWidth: 1, borderRightColor: COLORS.line, paddingRight: 12 }}>
+          <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>나의 성장</Text>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Text style={{ ...TYPOGRAPHY.heading, color: COLORS.ink }}>Lv.{p.level ?? '—'}</Text>
+            <LerenIcon name="ChevronRight" size={16} color={COLORS.muted} />
+          </Row>
+        </Pressable>
+        <Pressable onPress={() => router.push('/my-learning')} style={{ flex: 1, gap: 5, paddingLeft: 12 }}>
+          <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>학습 기록</Text>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Text style={{ ...TYPOGRAPHY.heading, color: COLORS.ink }}>{p.completedStageCount}단계</Text>
+            <LerenIcon name="ChevronRight" size={16} color={COLORS.muted} />
+          </Row>
+        </Pressable>
+      </View>}
+      <MenuBox>
+        <Menu icon="CalendarDays" title="학습 달력" subtitle="기록과 일정" onPress={() => router.push('/calendar')} />
+        {!empty && <View style={{ height: 1, backgroundColor: COLORS.line, marginHorizontal: 12 }} />}
+        {!empty && <Menu icon="ChartNoAxesColumn" title="학습 통계" subtitle="개념별 성취도" onPress={() => router.push('/statistics')} />}
+      </MenuBox>
+      <Heading>캐릭터와 계정</Heading>
+      <MenuBox>
+        <Menu icon="Shirt" title="직업 · 보유 코스튬" subtitle="내 옷장" onPress={() => router.push('/wardrobe')} />
+        <View style={{ height: 1, backgroundColor: COLORS.line, marginHorizontal: 12 }} />
+        <Menu icon="Settings" title="프로필 · 설정" subtitle="알림과 계정" onPress={() => router.push('/settings')} />
+      </MenuBox>
     </>}
-    <LinkRow title="학습 통계·이력" subtitle="실제 서버 기록 조회" onPress={() => router.push('/statistics')} />
-    <LinkRow title="학습 달력" subtitle="기록과 예정 일정" onPress={() => router.push('/calendar')} />
-    <LinkRow title="직업·장착 코스튬" subtitle="서버에 저장된 현재 장착 조회" onPress={() => router.push('/wardrobe')} />
-    <LinkRow title="코스튬 상점" subtitle="구매 API 준비 중" onPress={() => router.push('/shop')} />
-    <LinkRow title="프로필·설정" subtitle="알림 · 계정 관리" onPress={() => router.push('/settings')} />
-    <LinkRow title="API 연결 현황" subtitle="연결 성공 · 데이터 없음 · 미연결 확인" onPress={() => router.push('/connections')} />
   </Screen>;
 }
