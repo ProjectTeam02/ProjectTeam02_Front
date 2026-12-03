@@ -1,23 +1,24 @@
 /**
- * Figma 13번 경제 대륙 지도입니다. 섬 위치는 원본 삽화 좌표를 사용하고,
- * 도전 가능·잠금·완료 표시는 API가 내려주는 진행도에서 결정합니다.
+ * Figma 13번의 세 갈래 길과 지역 랜드마크를 그립니다.
+ * 학습 입장, 잠금 안내, 클리어 표시는 기존 서버 진행도에 연결합니다.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { router } from 'expo-router';
+import { Check, LockKeyhole, MapPin, Play, type LucideIcon } from 'lucide-react-native';
+import Svg, { Defs, FeColorMatrix, Filter, Image as SvgImage } from 'react-native-svg';
 import {
   Image, Pressable, ScrollView, StyleSheet, Text, View,
-  type ImageSourcePropType, type LayoutChangeEvent, type ScrollViewInstance,
+  type LayoutChangeEvent, type ScrollViewInstance,
 } from 'react-native';
 import Screen from '../../components/ui/Screen';
 import RegionInfoDialog, { type RegionDialogInfo } from '../../components/game/RegionInfoDialog';
 import { ApiStatus } from '../../components/ui/ApiStatus';
-import { mapArtwork, mapBadges } from '../../constants/mapAssets';
+import { mapArtwork, mapLandmarks } from '../../constants/mapAssets';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import {
   MAP_BASE_HEIGHT,
   MAP_BASE_WIDTH,
   MAP_LAYOUT,
-  MAP_BADGES,
   MAP_PREREQUISITES,
   MAP_TITLES,
   MAP_SUBJECTS,
@@ -40,31 +41,32 @@ type RegionStatus =
   | 'complete'
   | 'unavailable'
   | 'error';
-const DESIGN_MAP_WIDTH = 366;
-const availableBadge = { label: '도전 가능', width: 88, source: mapBadges.available };
-// 이미 학습을 시작한 섬도 입장할 수 있으므로 같은 원본 배지를 사용합니다.
-const MAP_BADGES_BY_STATUS = {
-  locked: { label: '잠금', width: 62, source: mapBadges.locked },
+const REGION_WIDTH = 110;
+const LANDMARK_SIZE = 82;
+const TITLE_WIDTH = 101;
+const availableBadge = { label: '도전 가능', width: 78, color: '#205CAA', Icon: Play };
+// 시작한 지역도 계속 입장할 수 있으므로 도전 가능 배지를 표시합니다.
+const MAP_BADGES_BY_STATUS: Record<RegionStatus, { label: string; width: number; color: string; Icon?: LucideIcon }> = {
+  locked: { label: '잠김', width: 60, color: '#302941', Icon: LockKeyhole },
   available: availableBadge,
-  in_progress: { ...availableBadge, label: '진행 중, 도전 가능' },
-  complete: { label: '완료', width: 65, source: mapBadges.complete },
-  loading: { label: '조회 중', width: 78 },
-  unavailable: { label: '준비 중', width: 78 },
-  error: { label: '재시도', width: 78 },
-} satisfies Record<RegionStatus, { label: string; width: number; source?: ImageSourcePropType }>;
+  in_progress: availableBadge,
+  complete: { label: '클리어', width: 66, color: '#226146', Icon: Check },
+  loading: { label: '조회 중', width: 67, color: '#394663' },
+  unavailable: { label: '준비 중', width: 67, color: '#394663' },
+  error: { label: '재시도', width: 67, color: '#394663' },
+};
 
 function openTopic(topic: Topic) {
   router.push({ pathname: '/steps', params: { topicId: topic.topicId } });
 }
 
-/** 9개 지역 각각에 고정된 터치 영역. 상태는 백엔드가 내려준 Stage 진행도로 결정한다. */
+/** 지역 그림, 이름표, 배지는 같은 터치 영역에 두고 서버의 Stage 진행도에 따라 갱신합니다. */
 function RegionHotspot({
   number,
   topic,
   topicListStatus,
   reloadTopics,
   scale,
-  onStatusChange,
   onDialog,
 }: {
   number: RegionNumber;
@@ -72,7 +74,6 @@ function RegionHotspot({
   topicListStatus: 'idle' | 'loading' | 'success' | 'error';
   reloadTopics: () => void;
   scale: number;
-  onStatusChange: (number: RegionNumber, status: RegionStatus) => void;
   onDialog: (info: RegionDialogInfo) => void;
 }) {
   const path = topic ? LEARNING_PATHS.stages(topic.topicId) : null;
@@ -121,28 +122,17 @@ function RegionHotspot({
                       ? 'in_progress'
                       : 'available';
 
-  useEffect(() => {
-    onStatusChange(number, status);
-  }, [number, status, onStatusChange]);
-
   const area = MAP_LAYOUT[number];
-  const badge = MAP_BADGES_BY_STATUS[status];
-  const badgeScale = 'source' in badge ? scale : scale * MAP_BASE_WIDTH / DESIGN_MAP_WIDTH;
-  const badgeWidth = badge.width * badgeScale;
-  const badgeHeight = ('source' in badge ? 25 : 23) * badgeScale;
-  const badgePosition = {
-    top: (MAP_BADGES[number].y - area.y) * scale,
-    left: (MAP_BADGES[number].cx - area.x) * scale - badgeWidth / 2,
-    width: badgeWidth,
-    height: badgeHeight,
-  };
+  const { label, width: badgeWidth, color, Icon } = MAP_BADGES_BY_STATUS[status];
+  const title = MAP_TITLES[number];
+  const landmarkSize = LANDMARK_SIZE * scale;
+  const lockedFilterId = 'map-locked-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
 
   const onPress = () => {
     if (status === 'loading') return;
 
     // 잠긴 섬 안내에는 테마명과 실제 학습 주제를 각각 표시합니다.
-    const title = MAP_TITLES[number];
-    const introduction = `이 섬에서는 ‘${MAP_SUBJECTS[number]}’ 주제를 배워요.`;
+    const introduction = `이 지역에서는 ‘${MAP_SUBJECTS[number]}’ 주제를 배워요.`;
 
     if (status === 'error') {
       if (topicListStatus === 'error') {
@@ -189,7 +179,7 @@ function RegionHotspot({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${number}번 ${MAP_TITLES[number]}, ${badge.label}`}
+      accessibilityLabel={`${number}번 ${title}, ${status === 'in_progress' ? '진행 중, 도전 가능' : label}`}
       disabled={status === 'loading'}
       onPress={onPress}
       style={[
@@ -197,26 +187,47 @@ function RegionHotspot({
         {
           left: area.x * scale,
           top: area.y * scale,
-          width: area.width * scale,
-          height: area.height * scale,
+          width: REGION_WIDTH * scale,
+          height: 126 * scale,
         },
       ]}
     >
-      {'source' in badge ? (
+      {status === 'locked' ? (
+        // 잠긴 지역은 Figma와 같이 채도를 낮추고, 같은 원본 이미지를 지형 위에 78% 불투명도로 표시합니다.
+        <Svg width={landmarkSize} height={landmarkSize} accessible={false}>
+          <Defs>
+            <Filter id={lockedFilterId}>
+              <FeColorMatrix type="saturate" values={[0]} />
+            </Filter>
+          </Defs>
+          <SvgImage href={mapLandmarks[number]} width={landmarkSize} height={landmarkSize}
+            opacity={0.78} filter={`url(#${lockedFilterId})`} />
+        </Svg>
+      ) : (
         <Image
-          source={badge.source}
-          resizeMode="stretch"
-          style={[styles.imageBadge, badgePosition]}
+          source={mapLandmarks[number]}
+          resizeMode="contain"
+          style={{ width: landmarkSize, height: landmarkSize }}
           accessible={false}
           accessibilityIgnoresInvertColors
         />
-      ) : (
-        <View style={[styles.textBadge, badgePosition, { borderRadius: badgeHeight / 2 }]}>
-          <Text maxFontSizeMultiplier={1} style={[styles.badgeText, { fontSize: 11 * badgeScale, lineHeight: 14 * badgeScale }]}>
-            {badge.label}
-          </Text>
-        </View>
       )}
+      <View style={[styles.nameplate, { top: 80 * scale, width: TITLE_WIDTH * scale, height: 22 * scale }]}>
+        <Text maxFontSizeMultiplier={1} style={[styles.nameplateText, { fontSize: 11 * scale, lineHeight: 15 * scale }]}>
+          {String(number).padStart(2, '0')}  {title}
+        </Text>
+      </View>
+      <View style={[styles.badge, {
+        top: 103 * scale,
+        width: badgeWidth * scale,
+        height: 23 * scale,
+        borderRadius: 12 * scale,
+        gap: 4 * scale,
+        backgroundColor: color,
+      }]}>
+        {Icon && <Icon size={11 * scale} color={COLORS.surface} strokeWidth={2.5} />}
+        <Text maxFontSizeMultiplier={1} style={[styles.badgeText, { fontSize: 10 * scale, lineHeight: 14 * scale }]}>{label}</Text>
+      </View>
     </Pressable>
   );
 }
@@ -226,47 +237,22 @@ export default function ExplorationMapScreen() {
   const allTopics = topics.data?.items ?? [];
   const topicByNumber = new Map<number, Topic>(allTopics.map((topic): [number, Topic] => [topic.topicNo, topic]));
 
-  const [mapWidth, setMapWidth] = useState(DESIGN_MAP_WIDTH);
-  const [viewportHeight, setViewportHeight] = useState(0);
-  const [statuses, setStatuses] = useState<Partial<Record<RegionNumber, RegionStatus>>>({});
+  const [mapWidth, setMapWidth] = useState(MAP_BASE_WIDTH);
   const [dialog, setDialog] = useState<RegionDialogInfo | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const initialScrollDone = useRef(false);
 
   const scale = mapWidth / MAP_BASE_WIDTH;
   const mapHeight = MAP_BASE_HEIGHT * scale;
-  const onStatusChange = useCallback((number: RegionNumber, status: RegionStatus) => {
-    setStatuses(prev => prev[number] === status ? prev : { ...prev, [number]: status });
-  }, []);
-
-  // 진행 중인 지역을 우선하고, 도전 가능·완료 순으로 현재 지역을 표시합니다.
-  const inProgressNo = REGION_NUMBERS.find(n => statuses[n] === 'in_progress');
-  const availableNo = REGION_NUMBERS.find(n => statuses[n] === 'available');
-  const completeNo = REGION_NUMBERS.find(n => statuses[n] === 'complete');
-  const currentRegionNo = inProgressNo ?? availableNo ?? completeNo ?? 1;
-
+  // 세로로 스크롤되는 지도와 모든 클릭 영역을 실제 가로 너비에 맞춥니다.
   const onViewportLayout = (event: LayoutChangeEvent) => {
-    const { width, height } = event.nativeEvent.layout;
-    if (width > 0 && Math.abs(width - mapWidth) > 0.5) {
-      initialScrollDone.current = false;
+    const { width } = event.nativeEvent.layout;
+    if (width > 0) {
       setMapWidth(width);
-    }
-    if (height > 0 && Math.abs(height - viewportHeight) > 0.5) {
-      setViewportHeight(height);
     }
   };
 
-  // 이미지가 준비되고 뷰포트 크기가 정해진 뒤 지도 맨 아래(1번 섬)로 이동.
-  const scrollToStartIsland = useCallback(() => {
-    if (initialScrollDone.current || viewportHeight <= 0 || mapHeight <= viewportHeight) return;
-    scrollRef.current?.scrollToEnd({ animated: false });
-    initialScrollDone.current = true;
-  }, [mapHeight, viewportHeight]);
-  useEffect(() => {
-    if (!viewportHeight) return;
-    const frame = requestAnimationFrame(scrollToStartIsland);
-    return () => cancelAnimationFrame(frame);
-  }, [viewportHeight, scrollToStartIsland]);
+  // 지도는 시안의 첫 진입 위치에서 열고, 출발점 버튼으로 아래쪽 성장의 동굴을 찾을 수 있습니다.
+  const scrollToStart = () => scrollRef.current?.scrollToEnd({ animated: true });
 
   return (
     <Screen
@@ -278,11 +264,14 @@ export default function ExplorationMapScreen() {
       <View style={styles.intro}>
         <View style={styles.introTitleRow}>
           <Text style={styles.heading}>경제 대륙 지도</Text>
-          <View style={styles.regionPill}>
-            <Text style={styles.regionPillText}>현재 지역 {String(currentRegionNo).padStart(2, '0')}</Text>
-          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="출발점"
+            accessibilityHint="성장의 동굴이 있는 곳으로 이동합니다" onPress={scrollToStart}
+            hitSlop={8} style={styles.startPill}>
+            <MapPin size={13} color={COLORS.primary} strokeWidth={2.5} />
+            <Text style={styles.startPillText}>출발점</Text>
+          </Pressable>
         </View>
-        <Text style={styles.hint}>섬을 눌러 학습을 시작하거나 해금 조건을 확인하세요.</Text>
+        <Text style={styles.hint}>지역을 눌러 학습을 시작하거나 해금 조건을 확인하세요.</Text>
       </View>
       {topics.status === 'error' && <ApiStatus resource={topics} label="경제 학습 주제" />}
       <View style={styles.mapViewport} onLayout={onViewportLayout}>
@@ -293,12 +282,11 @@ export default function ExplorationMapScreen() {
           showsVerticalScrollIndicator={false}
           nestedScrollEnabled
           bounces={false}
-          onContentSizeChange={scrollToStartIsland}
         >
           <View style={{ width: mapWidth, height: mapHeight }}>
             <Image
               source={mapArtwork}
-              resizeMode="stretch"
+              resizeMode="contain"
               style={{ width: mapWidth, height: mapHeight }}
               accessible={false}
               accessibilityIgnoresInvertColors
@@ -311,7 +299,6 @@ export default function ExplorationMapScreen() {
                 topicListStatus={topics.status}
                 reloadTopics={topics.reload}
                 scale={scale}
-                onStatusChange={onStatusChange}
                 onDialog={setDialog}
               />
             ))}
@@ -327,12 +314,19 @@ const styles = StyleSheet.create({
   introTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   heading: { ...TYPOGRAPHY.heading, flexShrink: 1, fontSize: 22, lineHeight: 27, color: '#131E46' },
   hint: { ...TYPOGRAPHY.micro, color: '#515475', lineHeight: 15, minHeight: 20, textAlignVertical: 'center', paddingVertical: 2.5 },
-  regionPill: { backgroundColor: '#E6EEFF', paddingVertical: 5, paddingHorizontal: 11, borderRadius: 20 },
-  regionPillText: { color: '#2D4F95', fontSize: 11, fontWeight: '700' },
-  mapViewport: { width: '100%', flex: 1, minHeight: 0, overflow: 'hidden', borderRadius: 14, backgroundColor: '#3BADEC' },
+  startPill: {
+    minWidth: 82, minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8,
+    borderRadius: 14, backgroundColor: '#EEF3FF',
+  },
+  startPillText: { ...TYPOGRAPHY.label, fontSize: 10, lineHeight: 14, color: COLORS.primary },
+  mapViewport: { width: '100%', flex: 1, minHeight: 0, overflow: 'hidden', borderRadius: 14, backgroundColor: '#ADD369' },
   scroll: { flex: 1 },
-  hotspot: { position: 'absolute' },
-  imageBadge: { position: 'absolute' },
-  textBadge: { position: 'absolute', alignItems: 'center', justifyContent: 'center', backgroundColor: '#394663' },
+  hotspot: { position: 'absolute', alignItems: 'center' },
+  nameplate: {
+    position: 'absolute', alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1, borderColor: '#3F332B', borderRadius: 4, backgroundColor: '#FFF1C8',
+  },
+  nameplateText: { ...TYPOGRAPHY.label, color: COLORS.ink },
+  badge: { position: 'absolute', flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   badgeText: { ...TYPOGRAPHY.label, color: COLORS.surface },
 });
