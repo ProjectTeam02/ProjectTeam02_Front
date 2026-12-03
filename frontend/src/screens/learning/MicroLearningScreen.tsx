@@ -123,8 +123,9 @@ function Lesson({ stage }: { stage: StageDetail }) {
   const quizButton = <LerenButton title={quizLabel} disabled={save.busy} onPress={openQuiz} />;
   const reviewButton = <LerenButton title="핵심 정리 보기" variant={regionalLesson || quickQuiz ? 'secondary' : 'primary'}
     style={regionalLesson || quickQuiz ? styles.secondaryButton : undefined} disabled={save.busy} onPress={() => setSummary(true)} />;
+  // 보고 있는 카드의 개념 ID로 튜터가 승인된 원문을 찾을 수 있습니다.
   const tutorButton = page && <LinkRow title={quickQuiz ? `${page.concept.title}이 더 궁금해요` : '헷갈리는 개념이 있나요?'} subtitle="AI 튜터에게 질문"
-    onPress={() => router.push({ pathname: '/tutor', params: { concept: page.concept.title, stageId: stage.stageId } })} />;
+    onPress={() => router.push({ pathname: '/tutor', params: { concept: page.concept.title, conceptId: page.concept.conceptId, stageId: stage.stageId } })} />;
 
   return <Screen key={summary ? 'summary' : 'reading'} title={title} tabs onBack={requestBack}>
     <ConfirmDialog visible={exitTarget !== null} stacked title="학습을 잠시 멈출까요?"

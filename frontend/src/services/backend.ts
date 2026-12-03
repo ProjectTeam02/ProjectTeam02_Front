@@ -89,8 +89,21 @@ export const dayDecoder = (v: unknown) => { const d = object(v); return { date: 
 export const monthDecoder = (v: unknown) => { const d = object(v); return { completedDayCount: num(d.completedDayCount), streakDays: num(d.streakDays), days: list(d.days, value => { const x = object(value); return { date: str(x.date), completedCount: num(x.completedCount), scheduledCount: num(x.scheduledCount), hasCompletedLearning: bool(x.hasCompletedLearning), hasScheduledLearning: bool(x.hasScheduledLearning) }; }) }; };
 export const deletedDecoder = (v: unknown) => { const d = object(v); if (d.deleted !== true) return bad(); return { planId: str(d.planId), deleted: true }; };
 export const notificationDecoder = (v: unknown) => { const d = object(v); return { learningOn: bool(d.learningOn) }; };
-export const conversationsDecoder = (v: unknown) => { const d = object(v); return { total: num(d.total), items: list(d.items, value => { const x = object(value); return { conversationId: str(x.conversationId), createdAt: str(x.createdAt) }; }) }; };
-export const conversationDecoder = (v: unknown) => ({ conversationId: str(object(v).conversationId) });
+// 과거에 개념 없이 만든 대화방도 계속 열 수 있도록 선택 필드는 null을 허용합니다.
+export const conversationDecoder = (v: unknown) => {
+  const d = object(v);
+  return {
+    conversationId: str(d.conversationId),
+    entryPoint: nullableStr(d.entryPoint ?? null),
+    contextConceptId: nullableStr(d.contextConceptId ?? null),
+    contextStageId: nullableStr(d.contextStageId ?? null),
+  };
+};
+export type TutorConversation = ReturnType<typeof conversationDecoder>;
+export const conversationsDecoder = (v: unknown) => {
+  const d = object(v);
+  return { total: num(d.total), items: list(d.items, value => ({ ...conversationDecoder(value), createdAt: str(object(value).createdAt) })) };
+};
 export const messageDecoder = (v: unknown) => { const d = object(v); return { messageId: str(d.messageId), role: str(d.role), content: str(d.content), status: str(d.status), sources: list(d.sources ?? [], value => { const x = object(value); return { title: typeof x.titleSnapshot === 'string' ? x.titleSnapshot : typeof x.title === 'string' ? x.title : '출처', documentId: str(x.documentId) }; }) }; };
 export const messagesDecoder = (v: unknown) => { const d = object(v); return { total: num(d.total), items: list(d.items, messageDecoder) }; };
 export const answerDecoder = (v: unknown) => { const d = object(v); return { userMessage: messageDecoder(d.userMessage), assistantMessage: messageDecoder(d.assistantMessage), duplicate: d.duplicate === true }; };

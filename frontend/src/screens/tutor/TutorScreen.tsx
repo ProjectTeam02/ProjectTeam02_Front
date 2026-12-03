@@ -10,32 +10,65 @@ import LerenButton from '../../components/common/LerenButton';
 import LerenInput from '../../components/common/LerenInput';
 import LerenCard from '../../components/common/LerenCard';
 import { useBackend, useBackendAction } from '../../hooks/useBackend';
-import { isLearningId } from '../../services/learningApi';
+import { conceptDecoder, isLearningId, LEARNING_PATHS } from '../../services/learningApi';
 import { TUTOR_MESSAGES_PATH } from '../../services/aiRequestPolicy';
-import { PATHS, conversationsDecoder, conversationDecoder, messagesDecoder, answerDecoder, usageDecoder, dependenciesDecoder } from '../../services/backend';
+import { PATHS, conversationsDecoder, conversationDecoder, messagesDecoder, answerDecoder, usageDecoder, dependenciesDecoder, type TutorConversation } from '../../services/backend';
+
 export default function TutorScreen() {
-  const params = useLocalSearchParams<{ question?: string; concept?: string; stageId?: string }>();
+  const params = useLocalSearchParams<{ question?: string; concept?: string; conceptId?: string; stageId?: string }>();
+  const question = typeof params.question === 'string' ? params.question : '';
+  const concept = typeof params.concept === 'string' ? params.concept : undefined;
+  const conceptId = isLearningId(params.conceptId) ? params.conceptId : undefined;
+  const stageId = isLearningId(params.stageId) ? params.stageId : undefined;
+  // 카드나 자유 질문 탭을 다시 열면 새 진입 경로에 맞춰 초안과 대화 선택을 초기화합니다.
+  return <TutorChat key={JSON.stringify([conceptId, stageId, concept, question])} {...{ question, concept, conceptId, stageId }} />;
+}
+
+function TutorChat({ question: initialQuestion, concept, conceptId, stageId }: {
+  question: string; concept?: string; conceptId?: string; stageId?: string;
+}) {
   const [showHistory, setShowHistory] = useState(false);
-  const [input, setInput] = useState(params.question ?? '');
-  const [conversation, setConversation] = useState<string | null>(null);
+  const [input, setInput] = useState(initialQuestion);
+  const [selectedConversation, setSelectedConversation] = useState<TutorConversation | null>(null);
   const [conversationPage, setConversationPage] = useState(1);
   const [messagePage, setMessagePage] = useState(1);
   const [notice, setNotice] = useState('');
   const request = useRef<{ conversation: string; question: string; id: string } | null>(null);
+  const conversation = selectedConversation?.conversationId;
+  const activeConceptId = selectedConversation ? selectedConversation.contextConceptId : conceptId;
+  const activeStageId = selectedConversation ? selectedConversation.contextStageId : stageId;
+  const fromSameConcept = (activeConceptId ?? undefined) === conceptId;
+  const storedConcept = useBackend(!fromSameConcept && isLearningId(activeConceptId) ? LEARNING_PATHS.concept(activeConceptId) : null, conceptDecoder);
+  const activeConceptTitle = (fromSameConcept ? concept : undefined) ?? storedConcept.data?.title;
   const conversations = useBackend(`${PATHS.conversations}?page=${conversationPage}&pageSize=10`, conversationsDecoder);
   const messages = useBackend(conversation ? `${PATHS.conversations}/${conversation}/messages?page=${messagePage}&pageSize=20` : null, messagesDecoder);
   const usage = useBackend(PATHS.usage, usageDecoder);
   const health = useBackend('/api/v1/health/dependencies', dependenciesDecoder);
   const action = useBackendAction();
-  const select = (id: string) => { if (action.busy) return; setConversation(id); setMessagePage(1); setShowHistory(false); setNotice(''); request.current = null; };
-  const create = async () => { const result = await action.run(PATHS.conversations, conversationDecoder, 'POST', { entryPoint: 'NAV' }); if (result) { select(result.conversationId); setConversationPage(1); conversations.reload(); setNotice('새 대화를 시작했어요.'); } };
+  const select = (room: TutorConversation) => {
+    if (action.busy) return;
+    setSelectedConversation(room); setMessagePage(1); setShowHistory(false); setNotice(''); request.current = null;
+  };
+  const create = async () => {
+    const result = await action.run(PATHS.conversations, conversationDecoder, 'POST', conceptId
+      ? { entryPoint: 'CONCEPT', contextConceptId: conceptId, ...(stageId && { contextStageId: stageId }) }
+      : { entryPoint: 'NAV' });
+    if (result) { select(result); setConversationPage(1); conversations.reload(); setNotice('새 대화를 시작했어요.'); }
+  };
   const send = async () => {
     const question = input.trim();
     if (!conversation || !question || question.length > 4000 || action.busy || health.data?.fastapi !== 'CONNECTED' || !usage.data || usage.data.remaining <= 0) return;
     // 응답을 잃고 같은 질문을 재전송해도 서버에 중복 메시지를 만들지 않도록 같은 식별자를 유지합니다.
     if (request.current?.question !== question || request.current.conversation !== conversation) request.current = { conversation, question, id: `app-${Date.now()}-${Math.random().toString(36).slice(2)}` };
     setNotice('');
-    const result = await action.run(TUTOR_MESSAGES_PATH, answerDecoder, 'POST', { conversationId: conversation, question, modelTier: 'BASIC', clientMessageId: request.current.id });
+    // 대화 목록에서 다시 열어도 현재 URL이 아니라 선택한 대화의 개념으로 질문합니다.
+    const context = selectedConversation?.entryPoint === 'CONCEPT' && isLearningId(selectedConversation.contextConceptId)
+      ? { entryPoint: 'CONCEPT', conceptId: selectedConversation.contextConceptId,
+          ...(isLearningId(selectedConversation.contextStageId) && { stageId: selectedConversation.contextStageId }) }
+      : undefined;
+    const result = await action.run(TUTOR_MESSAGES_PATH, answerDecoder, 'POST', {
+      conversationId: conversation, question, modelTier: 'BASIC', clientMessageId: request.current.id, ...(context && { context }),
+    });
     messages.reload(); usage.reload();
     if (result) { setInput(''); request.current = null; setNotice('답변이 도착했어요.'); setMessagePage(Math.max(1, Math.ceil(((messages.data?.total ?? 0) + (result.duplicate ? 0 : 2)) / 20))); }
   };
@@ -54,7 +87,11 @@ export default function TutorScreen() {
   return <Screen title="AI 튜터" tabs footer={conversation && !showHistory ? composer : undefined} right={<Chip label="대화 목록" active={showHistory} onPress={() => setShowHistory(v => !v)} />}>
     {showHistory ? <>
       <Heading>나의 대화</Heading><ApiStatus resource={conversations} label="대화 목록" empty={conversations.data?.total === 0} />
-      {conversations.data?.items.map((c, i) => <LinkRow key={c.conversationId} title={`대화 ${(conversationPage - 1) * 10 + i + 1}${conversation === c.conversationId ? ' · 선택됨' : ''}`} subtitle={new Date(c.createdAt).toLocaleString('ko-KR')} onPress={() => select(c.conversationId)} />)}
+      {conversations.data?.items.map((c, i) => <LinkRow key={c.conversationId} title={`대화 ${(conversationPage - 1) * 10 + i + 1}${conversation === c.conversationId ? ' · 선택됨' : ''}`} subtitle={new Date(c.createdAt).toLocaleString('ko-KR')} onPress={() => {
+        if (action.busy) return;
+        if (conversation !== c.conversationId) setInput('');
+        select(c);
+      }} />)}
       {(conversationPage > 1 || (conversations.data?.total ?? 0) > 10) && <Row><LerenButton title="이전 대화" style={s.page} variant="secondary" disabled={conversationPage <= 1 || action.busy} onPress={() => setConversationPage(p => p - 1)} /><LerenButton title="다음 대화" style={s.page} variant="secondary" disabled={!conversations.data || conversationPage * 10 >= conversations.data.total || action.busy} onPress={() => setConversationPage(p => p + 1)} /></Row>}
       <LerenButton title="새 대화 시작하기" disabled={action.busy} loading={action.busy} onPress={create} />
     </> : <>
@@ -62,8 +99,8 @@ export default function TutorScreen() {
         <Image source={tutor} resizeMode="contain" style={s.friend} accessibilityLabel="책을 든 AI 튜터" />
         <Heading>어떤 경제 개념이 궁금한가요?</Heading><Body muted>어려운 표현을 쉽게 풀어 함께 생각해요.</Body>
       </View>}
-      {params.concept && <LerenCard variant="info" title={'학습 맥락 · ' + params.concept}>
-        {isLearningId(params.stageId) && <LinkRow title="연결된 학습 확인" onPress={() => router.navigate({ pathname: '/lesson', params: { stageId: params.stageId } })} />}
+      {(activeConceptTitle || activeConceptId) && <LerenCard variant="info" title={activeConceptTitle ? `학습 맥락 · ${activeConceptTitle}` : '학습 맥락'}>
+        {isLearningId(activeStageId) && <LinkRow title="연결된 학습 확인" onPress={() => router.navigate({ pathname: '/lesson', params: { stageId: activeStageId } })} />}
       </LerenCard>}
       {conversation && <>
         <ApiStatus resource={messages} label="대화 내용" empty={messages.data?.total === 0} />
