@@ -17,6 +17,7 @@ import {
   activeProgressDecoder, conceptDecoder, isLearningId, LEARNING_PATHS, stageDetailDecoder, topicsDecoder,
   type Concept, type StageDetail,
 } from '../../services/learningApi';
+import { getLessonSummary } from './lessonSummary';
 
 export default function MicroLearningScreen() {
   const { stageId } = useLocalSearchParams<{ stageId?: string }>();
@@ -117,12 +118,14 @@ function Lesson({ stage }: { stage: StageDetail }) {
     : isBoss ? stage.stageCode + ' · 보스 전투' : stage.stageCode;
   const regionalLesson = topic?.topicNo === 2 || topic?.topicNo === 7;
   const quickQuiz = isBoss || (topic?.topicNo === 1 && stage.stageNo === 2);
+  const conceptSummary = page && getLessonSummary(page.concept);
   const quizLabel = isBoss ? '보스 전투로' : '퀴즈 전투 시작';
   const quizButton = <LerenButton title={quizLabel} disabled={save.busy} onPress={openQuiz} />;
   const reviewButton = <LerenButton title="핵심 정리 보기" variant={regionalLesson || quickQuiz ? 'secondary' : 'primary'}
     style={regionalLesson || quickQuiz ? styles.secondaryButton : undefined} disabled={save.busy} onPress={() => setSummary(true)} />;
+  // 보고 있는 카드의 개념 ID로 튜터가 승인된 원문을 찾을 수 있습니다.
   const tutorButton = page && <LinkRow title={quickQuiz ? `${page.concept.title}이 더 궁금해요` : '헷갈리는 개념이 있나요?'} subtitle="AI 튜터에게 질문"
-    onPress={() => router.push({ pathname: '/tutor', params: { concept: page.concept.title, stageId: stage.stageId } })} />;
+    onPress={() => router.push({ pathname: '/tutor', params: { concept: page.concept.title, conceptId: page.concept.conceptId, stageId: stage.stageId } })} />;
 
   return <Screen key={summary ? 'summary' : 'reading'} title={title} tabs onBack={requestBack}>
     <ConfirmDialog visible={exitTarget !== null} stacked title="학습을 잠시 멈출까요?"
@@ -147,9 +150,9 @@ function Lesson({ stage }: { stage: StageDetail }) {
       </View>
       {summary ? <>
         <LessonCard title={page.concept.title} body={page.concept.shortDefinition ?? undefined} tone="intro" icon={BookOpen} />
-        <LessonCard title="기억해요" body={page.concept.summary || page.concept.shortDefinition || page.cards[0]?.body} tone="intro" />
+        <LessonCard title="기억해요" body={conceptSummary || page.concept.shortDefinition || page.cards[0]?.body} tone="intro" />
         <LessonCard title="이제 퀴즈로 확인해요"
-          body={`${isBoss ? '보스 몬스터' : '일반 몬스터'} · 최대 ${stage.maxQuestionCount}문제\n적 HP가 0이면 남은 문제 없이 바로 클리어해요.`} />
+          body={`${isBoss ? '보스 몬스터' : '일반 몬스터'} · 최대 ${stage.maxQuestionCount}문제\n${isBoss ? '보스 HP가 0이 되면 남은 보너스 문제까지 풀어요.' : '적 HP가 0이면 남은 문제 없이 바로 클리어해요.'}`} />
         {quizButton}
         <LerenButton title="학습 내용 다시 보기" variant="secondary" style={styles.secondaryButton} onPress={() => setSummary(false)} />
       </> : <>
@@ -162,7 +165,7 @@ function Lesson({ stage }: { stage: StageDetail }) {
           {tutorButton}
           {quizButton}
           <LerenButton title="단계 목록으로 돌아가기" variant="secondary" style={styles.secondaryButton} onPress={requestSteps} />
-          {!!page.concept.summary && reviewButton}
+          {!!conceptSummary && reviewButton}
         </> : regionalLesson ? <>
           <LerenButton title="지역 단계로 돌아가기" onPress={requestSteps} />
           {tutorButton}

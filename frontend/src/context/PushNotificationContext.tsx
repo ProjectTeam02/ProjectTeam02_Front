@@ -14,7 +14,7 @@ import { useAuth } from './AuthContext';
 import {
   activatePushSession,
   deactivatePushSession,
-  supportsRemotePush,
+  remotePushUnavailableReason,
   syncPushDevice,
   type PushPermission,
   type PushRegistration,
@@ -22,6 +22,7 @@ import {
 
 type PushContextValue = {
   supported: boolean;
+  unavailableReason: string | null;
   busy: boolean;
   permissionGranted: boolean | null;
   canAskAgain: boolean;
@@ -40,7 +41,8 @@ export function PushNotificationProvider({
 }) {
   const { session } = useAuth();
   const accessToken = session?.accessToken;
-  const supported = supportsRemotePush();
+  const unavailableReason = remotePushUnavailableReason();
+  const supported = unavailableReason === null;
 
   const [permission, setPermission] =
     useState<PushPermission | null>(null);
@@ -187,6 +189,7 @@ export function PushNotificationProvider({
     <PushContext.Provider
       value={{
         supported,
+        unavailableReason,
         busy,
         permissionGranted: permission?.granted ?? null,
         canAskAgain: permission?.canAskAgain ?? false,

@@ -147,7 +147,7 @@ export default function ResultScreen() {
       <LerenButton title={boss ? '보스 전투 다시 도전' : '새 전투로 다시 도전'} variant="secondary" style={s.secondary} onPress={retry} />
       <LinkRow title="오답·헷갈림 문항 확인" subtitle="복습 목록 보기" onPress={review} />
       <LinkRow title="문항별 결과" subtitle={detailLabel} onPress={openDetails} />
-      <Text style={s.footnote}>적 HP가 0이면 남은 문제 없이 바로 클리어해요.</Text>
+      <Text style={s.footnote}>{boss ? '마지막 문제까지 답하고 보스 HP를 0으로 만들면 클리어해요.' : '적 HP가 0이면 남은 문제 없이 바로 클리어해요.'}</Text>
       <LerenButton title="학습 이력 보기" variant="secondary" style={s.secondary} onPress={history} />
       <LerenButton title="홈으로 돌아가기" variant="secondary" style={s.secondary} onPress={home} />
     </Screen>;

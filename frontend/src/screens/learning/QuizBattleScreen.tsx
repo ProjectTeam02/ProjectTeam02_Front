@@ -15,7 +15,7 @@ import LerenOption from '../../components/common/LerenOption';
 import { useBackendAction } from '../../hooks/useBackend';
 import { useLearningQuery } from '../../hooks/useLearningQuery';
 import { useBackendProfile } from '../../context/BackendProfileContext';
-import { abandonedAttemptDecoder, attemptDecoder, isLearningId, LEARNING_PATHS, quizStartRequest, stageDetailDecoder, submissionDecoder, submissionKey, type Submission } from '../../services/learningApi';
+import { abandonedAttemptDecoder, attemptDecoder, isLearningId, LEARNING_PATHS, quizStartRequest, stageDetailDecoder, submissionDecoder, submissionKey, type Question, type Submission } from '../../services/learningApi';
 
 type GrowthBefore = { level: number; totalExp: number };
 
@@ -59,6 +59,8 @@ export default function QuizBattleScreen() {
   const battleProgress = latestFeedback && latestFeedback.submittedCount > (attempt.data?.submittedCount ?? -1)
     ? latestFeedback : attempt.data;
   const selected = selection?.questionId === question?.id ? selection?.choiceId : null;
+  const markedId = shownFeedback?.choiceId ?? selected;
+  const correctId = shownFeedback?.isCorrect ? shownFeedback.choiceId : shownFeedback?.choiceFeedbacks?.find(entry => entry.isCorrect)?.choiceId;
   const retryProof = proof?.attemptId === attempt.data?.attemptId && proof?.questionId === question?.id ? proof : null;
   // 서버 문항이 내려가 응시 조회가 503이어도, 알려진 응시 ID로 포기할 수 있습니다.
   const canAbandon = (attempt.data?.status === 'IN_PROGRESS' || attempt.httpStatus === 503)
@@ -103,6 +105,7 @@ export default function QuizBattleScreen() {
         <LerenCard title={stage.data.title} description={stage.data.description ?? undefined} />
         <>
           <Body>최대 {stage.data.maxQuestionCount}문제</Body>
+          {isBossStage && <Body muted>보스의 HP를 0으로 만들면 남은 문제는 보너스예요. 마지막 답안까지 제출하면 전투가 끝나요.</Body>}
           <LerenButton title={isBossStage ? '보스 전투 시작·이어하기' : isRelearn ? '재학습 퀴즈 시작·이어하기' : '퀴즈 시작·이어하기'} disabled={!stage.data.isUnlocked || action.busy} loading={action.busy} onPress={() => { void start(); }} />
           {!stage.data.isUnlocked && <Notice>이전 단계 또는 선수 주제를 먼저 완료해 주세요.</Notice>}
         </>
@@ -127,15 +130,16 @@ export default function QuizBattleScreen() {
         </> : attempt.data.status !== 'IN_PROGRESS'
           ? <LerenButton title="저장된 결과 보기" onPress={() => openResult(attempt.data!.attemptId)} />
           : question && <>
+            {boss && attempt.data.hp === 0 && !shownFeedback && <Notice>보스를 쓰러뜨렸어요! 이번 문항은 보너스 문제예요.</Notice>}
             <Heading>{question.title}</Heading>
             {question.choices.map((choice, index) => <LerenOption key={choice.id} number={index + 1} title={choice.content}
-              state={selected === choice.id ? shownFeedback ? shownFeedback.isCorrect ? 'correct' : 'wrong' : 'selected' : 'default'}
+              state={choice.id === correctId ? 'correct' : choice.id === markedId ? shownFeedback ? 'wrong' : 'selected' : 'default'}
               disabled={action.busy || !!shownFeedback || !!retryProof}
               onPress={() => setSelection({ questionId: question.id, choiceId: choice.id })} />)}
             {shownFeedback ? <>
               <Notice tone={shownFeedback.isCorrect ? 'success' : 'error'}>{shownFeedback.isCorrect ? '정답입니다.' : '오답입니다.'}</Notice>
               <ReviewBookmark key={question.id} questionId={question.id} />
-              <LerenCard title="해설" description={shownFeedback.explanation ?? '등록된 해설이 없습니다.'} />
+              <AnswerExplanations key={question.id} choices={question.choices} feedback={shownFeedback} />
               <LerenButton title={shownFeedback.status === 'IN_PROGRESS' ? '다음 문제' : '저장된 결과 보기'} onPress={() => {
                 if (shownFeedback.status === 'IN_PROGRESS') attempt.reload(); else openResult(shownFeedback.attemptId, shownFeedback.growthBefore);
               }} />
@@ -157,4 +161,24 @@ export default function QuizBattleScreen() {
     {!!action.error && <Notice tone="error">{action.error}</Notice>}
     <Body muted>문제마다 한 번씩 답을 제출할 수 있어요.</Body>
   </Screen>;
+}
+
+/** 채점이 끝난 문항의 보기 ID로 해설을 연결합니다. 새 문항의 전체 해설은 다시 접힌 상태로 시작합니다. */
+function AnswerExplanations({ choices, feedback }: { choices: Question['choices']; feedback: Submission }) {
+  const [expanded, setExpanded] = useState(false);
+  const entries = feedback.choiceFeedbacks;
+  const selectedReason = entries?.find(entry => entry.choiceId === feedback.choiceId)?.feedbackText;
+  return <>
+    {!feedback.isCorrect && !!selectedReason && <LerenCard title="내가 고른 보기가 틀린 이유" description={selectedReason} />}
+    <LerenCard title="정답 해설" description={feedback.explanation ?? '등록된 해설이 없습니다.'} />
+    {entries && <>
+      <LerenButton title={expanded ? '모든 보기 해설 접기' : '모든 보기 해설'} variant="secondary" onPress={() => setExpanded(!expanded)} />
+      {expanded && choices.map((choice, index) => {
+        const entry = entries.find(item => item.choiceId === choice.id);
+        if (!entry) return null;
+        return <LerenCard key={choice.id} title={`${index + 1}번 · ${entry.isCorrect ? '정답' : '오답'} · ${choice.content}`}
+          description={entry.feedbackText ?? (entry.isCorrect ? undefined : '등록된 보기 해설이 없습니다.')} />;
+      })}
+    </>}
+  </>;
 }

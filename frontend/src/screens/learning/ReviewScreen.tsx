@@ -15,12 +15,10 @@ import { useLearningQuery } from '../../hooks/useLearningQuery';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { conceptDecoder, isLearningId, LEARNING_PATHS } from '../../services/learningApi';
 import { STATISTICS_PATHS, conceptsDecoder } from '../../services/statisticsApi';
-import { dueMissions, loadNotebookItems, REVIEW, reviewAttempt, selectedReviewAttempt, type ReviewFilter, type ReviewItem } from '../../services/reviewApi';
+import { dueMissions, loadNotebookItems, REVIEW, reviewAttempt, type ReviewFilter, type ReviewItem } from '../../services/reviewApi';
 
 const PAGE_SIZE = 10;
 const EMPTY_REVIEW_ITEMS: ReviewItem[] = [];
-// 임무 목록에는 진행 중인 응시 ID가 없어서, 같은 로그인 세션에서만 재사용합니다.
-const attemptsBySession = new WeakMap<object, Map<string, string>>();
 
 export default function ReviewScreen() {
   const params = useLocalSearchParams<{ attemptId?: string; filter?: string }>();
@@ -34,19 +32,19 @@ export default function ReviewScreen() {
   return <Notebook key={`${session?.user.userId ?? 'guest'}:${initialFilter}`} initialFilter={initialFilter} />;
 }
 
-function ItemPreview({ item, conceptTitle, onBack, onSaved, onStart, busy, error }: {
+function ItemPreview({ item, conceptTitle, onBack, onSaved, onStartRecommended, busy, error }: {
   item: ReviewItem;
   conceptTitle: string;
   onBack: () => void;
   onSaved: (bookmarked: boolean) => void;
-  onStart: () => void;
+  onStartRecommended?: () => void;
   busy: boolean;
   error: string;
 }) {
   const concept = useBackend(item.conceptId ? LEARNING_PATHS.concept(item.conceptId) : null, conceptDecoder);
   const description = [item.wrongCount > 0 && `오답 ${item.wrongCount}회`, item.bookmarked && '헷갈림 저장됨'].filter(Boolean).join(' · ');
   return <Screen title={`${conceptTitle === '복습 문항' ? '문항' : conceptTitle} 복습`} tabs back onBack={onBack}>
-    <ReviewHero title="복습 문항을 다시 확인해요" description="이 문항을 다시 풀고 해설을 확인해 보세요." />
+    <ReviewHero title="복습 문항 미리보기" description="문제와 보기를 읽고 관련 개념을 확인해 보세요." />
     <ReviewPanel>
       <ReviewPanelTitle>{item.title}</ReviewPanelTitle>
       {item.choices.map((choice, i) => <Text key={choice.id} style={s.previewChoice}>{i + 1}  {choice.content}</Text>)}
@@ -57,8 +55,11 @@ function ItemPreview({ item, conceptTitle, onBack, onSaved, onStart, busy, error
       <ReviewPanelTitle>{concept.data.title}</ReviewPanelTitle>
       <ReviewPanelBody>{concept.data.shortDefinition ?? concept.data.summary ?? '학습 개념을 다시 확인해 보세요.'}</ReviewPanelBody>
     </ReviewPanel>}
-    {concept.status === 'error' && <Notice>개념 설명을 불러오지 못했지만 복습은 시작할 수 있어요.</Notice>}
-    <LerenButton title="이 문항 다시 풀기" disabled={busy || (!item.bookmarked && item.wrongCount === 0)} loading={busy} onPress={onStart} />
+    {concept.status === 'error' && <ApiStatus resource={concept} label="관련 개념" />}
+    {onStartRecommended && <>
+      <Body muted>추천 복습에서는 노트의 오답과 헷갈림 문항 중 최대 5문제를 풀어요.</Body>
+      <LerenButton title="추천 문제 복습 시작" disabled={busy} loading={busy} onPress={onStartRecommended} />
+    </>}
     {error ? <Notice tone="error">{error}</Notice> : null}
     <LerenButton title="복습 노트로 돌아가기" variant="secondary" onPress={onBack} />
     <LinkRow title="AI 튜터에게 질문" onPress={() => router.push({ pathname: '/tutor', params: { concept: concept.data?.title ?? item.conceptCode } })} />
@@ -125,36 +126,23 @@ function Notebook({ initialFilter }: { initialFilter: ReviewFilter }) {
   const description = (item: ReviewItem) => [item.wrongCount > 0 ? `오답 ${item.wrongCount}회` : null, item.bookmarked ? '헷갈림' : null].filter(Boolean).join(' · ');
   const refresh = () => setReloadCount(value => value + 1);
 
-  const startRecommended = async () => {
+  // 같은 시작 요청으로 유효한 응시를 재개하거나 서버가 복구한 새 응시 ID를 받습니다.
+  const openReview = async (missionId?: string) => {
     if (start.busy) return;
-    // 비어 있는 본문으로만 요청: 백엔드 requestDto.empty 계약과 일치합니다.
-    const attempt = await start.run(REVIEW.recommendedStart, reviewAttempt, 'POST');
-    if (!attempt) return;
-    router.push({ pathname: '/review', params: { attemptId: attempt.attemptId } });
-  };
-  const startSelected = async (item: ReviewItem) => {
-    if (start.busy || (!item.bookmarked && item.wrongCount === 0)) return;
-    const attempt = await start.run(REVIEW.selectedStart(item.questionId), selectedReviewAttempt(item.questionId), 'POST');
-    if (attempt) router.push({ pathname: '/review', params: { attemptId: attempt.attemptId } });
-  };
-  const openMission = async (missionId: string) => {
-    if (!session || start.busy) return;
-    let attemptId = attemptsBySession.get(session)?.get(missionId);
-    if (!attemptId) {
-      const attempt = await start.run(REVIEW.start(missionId), reviewAttempt, 'POST');
-      if (!attempt) return;
-      attemptId = attempt.attemptId;
-      const cache = attemptsBySession.get(session) ?? new Map<string, string>();
-      cache.set(missionId, attemptId);
-      attemptsBySession.set(session, cache);
+    const attempt = await start.run(REVIEW.start(missionId), reviewAttempt, 'POST');
+    if (attempt) {
+      router.push({ pathname: '/review', params: { attemptId: attempt.attemptId } });
+    } else {
+      // 복구 중 적격 문항이 사라지거나 다른 기기에서 임무를 완료했을 수 있습니다.
+      refresh();
+      missions.reload();
     }
-    router.push({ pathname: '/review', params: { attemptId } });
   };
 
   if (selected) return <ItemPreview
     item={selected} conceptTitle={label(selected)} onBack={() => setSelected(null)}
     onSaved={bookmarked => { setSelected({ ...selected, bookmarked }); refresh(); }}
-    onStart={() => void startSelected(selected)} busy={start.busy} error={start.error}
+    onStartRecommended={items.length > 0 ? () => void openReview() : undefined} busy={start.busy} error={start.error}
   />;
 
   return <Screen title="복습 노트" tabs back>
@@ -176,8 +164,8 @@ function Notebook({ initialFilter }: { initialFilter: ReviewFilter }) {
       {filter !== 'ALL' && <Body muted>{filter === 'WRONG' ? '틀린 문제들을 다시 정리해요.' : '헷갈림으로 직접 체크한 문제들이에요.'}</Body>}
       {eligible.length ? <View style={s.list}>
         {shown.map((item, index) => <ReviewRow key={item.questionId}
-          title={conceptNames.get(item.conceptId ?? '') ?? item.title}
-          description={description(item)}
+          title={item.title}
+          description={[conceptNames.get(item.conceptId ?? ''), description(item)].filter(Boolean).join(' · ')}
           last={index === shown.length - 1}
           onPress={() => setSelected(item)} />)}
       </View> : <ReviewPanel tone="muted">
@@ -189,14 +177,14 @@ function Notebook({ initialFilter }: { initialFilter: ReviewFilter }) {
         <Text style={s.pageCount}>{page} / {pages}</Text>
         <LerenButton title="다음 ›" variant="secondary" style={s.pageButton} disabled={page >= pages} onPress={() => setPage(p => p + 1)} />
       </View>}
-      <LerenButton title="추천 문제 복습 시작" onPress={() => void startRecommended()} disabled={start.busy} loading={start.busy} />
+      <LerenButton title="추천 문제 복습 시작" onPress={() => void openReview()} disabled={start.busy} loading={start.busy} />
       <LinkRow title="개념별 학습 통계" subtitle="강점과 취약 개념 보기" onPress={() => router.push({ pathname: '/statistics', params: { tab: 'concepts' } })} />
     </> : null}
     {due.length > 0 && <View style={{ gap: 8 }}>
       <Heading>예정된 복습 임무</Heading>
       {due.map(m => <LerenButton key={m.missionId}
-        title={`${m.dueDate} · ${m.count}문제 ${session && attemptsBySession.get(session)?.has(m.missionId) ? '이어풀기' : '복습하기'}`}
-        variant="secondary" disabled={start.busy} onPress={() => void openMission(m.missionId)} />)}
+        title={`${m.dueDate} · ${m.count}문제 ${m.status === 'IN_PROGRESS' ? '이어풀기' : '복습하기'}`}
+        variant="secondary" disabled={start.busy} onPress={() => void openReview(m.missionId)} />)}
     </View>}
     {missions.status === 'error' && <ApiStatus resource={missions} label="예정된 복습 임무" />}
     {!!start.error && <Notice tone="error">{start.error}</Notice>}

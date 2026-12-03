@@ -1,6 +1,6 @@
 /** 실제 백엔드 계약과 인증 요청을 모읍니다. 실패·깨진 응답을 빈 데이터로 바꾸지 않습니다. */
 import { getAuthenticatedApiBaseUrl } from './apiConfig.ts';
-import { assertAiRequestAllowed } from './aiRequestPolicy.ts';
+import { assertAiRequestAllowed, TUTOR_MESSAGES_PATH } from './aiRequestPolicy.ts';
 
 export class BackendError extends Error {
   readonly status: number;
@@ -21,7 +21,7 @@ const titleRef = (v: unknown): (Obj & { title: string }) | null => v === null ? 
 
 /** 타임아웃·화면 이탈을 취소하며, 인증 요청을 다른 주소로 자동 재전송하지 않습니다. */
 export async function backendRequest<T>(token: string, path: string, decode: Decoder<T>, options: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal; idempotencyKey?: string } = {}): Promise<T> {
-  // 연결 확인 중에는 UI를 우회해도 유료 생성 요청을 네트워크 전송 전에 막습니다.
+  // 생성 도구의 설정은 요청을 전송하기 전에 검사합니다.
   assertAiRequestAllowed(path, options.method ?? 'GET');
   const origin = getAuthenticatedApiBaseUrl();
   if (!token) throw new BackendError('로그인이 필요합니다.', 401);
@@ -33,7 +33,9 @@ export async function backendRequest<T>(token: string, path: string, decode: Dec
   options.signal?.addEventListener('abort', cancel, { once: true });
   if (options.signal?.aborted) controller.abort();
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 15000);
+  // 튜터 백엔드는 모델 응답을 기본 50초까지 기다리므로 채팅 요청에는 전송 여유를 더합니다.
+  const timeoutMs = path === TUTOR_MESSAGES_PATH && options.method === 'POST' ? 60_000 : 15_000;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
   try {
     const response = await fetch(`${origin}${path}`, { method: options.method ?? 'GET', redirect: 'error', signal: controller.signal,
       headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}) },
@@ -87,8 +89,21 @@ export const dayDecoder = (v: unknown) => { const d = object(v); return { date: 
 export const monthDecoder = (v: unknown) => { const d = object(v); return { completedDayCount: num(d.completedDayCount), streakDays: num(d.streakDays), days: list(d.days, value => { const x = object(value); return { date: str(x.date), completedCount: num(x.completedCount), scheduledCount: num(x.scheduledCount), hasCompletedLearning: bool(x.hasCompletedLearning), hasScheduledLearning: bool(x.hasScheduledLearning) }; }) }; };
 export const deletedDecoder = (v: unknown) => { const d = object(v); if (d.deleted !== true) return bad(); return { planId: str(d.planId), deleted: true }; };
 export const notificationDecoder = (v: unknown) => { const d = object(v); return { learningOn: bool(d.learningOn) }; };
-export const conversationsDecoder = (v: unknown) => { const d = object(v); return { total: num(d.total), items: list(d.items, value => { const x = object(value); return { conversationId: str(x.conversationId), createdAt: str(x.createdAt) }; }) }; };
-export const conversationDecoder = (v: unknown) => ({ conversationId: str(object(v).conversationId) });
+// 과거에 개념 없이 만든 대화방도 계속 열 수 있도록 선택 필드는 null을 허용합니다.
+export const conversationDecoder = (v: unknown) => {
+  const d = object(v);
+  return {
+    conversationId: str(d.conversationId),
+    entryPoint: nullableStr(d.entryPoint ?? null),
+    contextConceptId: nullableStr(d.contextConceptId ?? null),
+    contextStageId: nullableStr(d.contextStageId ?? null),
+  };
+};
+export type TutorConversation = ReturnType<typeof conversationDecoder>;
+export const conversationsDecoder = (v: unknown) => {
+  const d = object(v);
+  return { total: num(d.total), items: list(d.items, value => ({ ...conversationDecoder(value), createdAt: str(object(value).createdAt) })) };
+};
 export const messageDecoder = (v: unknown) => { const d = object(v); return { messageId: str(d.messageId), role: str(d.role), content: str(d.content), status: str(d.status), sources: list(d.sources ?? [], value => { const x = object(value); return { title: typeof x.titleSnapshot === 'string' ? x.titleSnapshot : typeof x.title === 'string' ? x.title : '출처', documentId: str(x.documentId) }; }) }; };
 export const messagesDecoder = (v: unknown) => { const d = object(v); return { total: num(d.total), items: list(d.items, messageDecoder) }; };
 export const answerDecoder = (v: unknown) => { const d = object(v); return { userMessage: messageDecoder(d.userMessage), assistantMessage: messageDecoder(d.assistantMessage), duplicate: d.duplicate === true }; };

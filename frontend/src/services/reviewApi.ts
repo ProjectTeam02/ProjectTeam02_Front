@@ -13,10 +13,10 @@ export const REVIEW = {
   items: (source: ReviewFilter, page = 1, size = 10) =>
     `/api/v1/reviews/items?page=${page}&size=${size}${source === 'ALL' ? '' : '&source=' + source}`,
   due: '/api/v1/reviews/due',
-  /** 복습 노트의 오답/헷갈림 문제 중 최대 5문항을 서버가 선정합니다. */
-  recommendedStart: '/api/v1/reviews/attempts',
-  selectedStart: (questionId: string) => `/api/v1/reviews/items/${id(questionId)}/attempts`,
-  start: (missionId: string) => `/api/v1/reviews/missions/${id(missionId)}/attempts`,
+  /** 임무가 지정되면 해당 임무를, 아니면 노트의 추천 문제를 시작하거나 이어 풉니다. */
+  start: (missionId?: string) => missionId === undefined
+    ? '/api/v1/reviews/attempts'
+    : `/api/v1/reviews/missions/${id(missionId)}/attempts`,
   attempt: (attemptId: string) => `/api/v1/review-attempts/${id(attemptId)}`,
   answers: (attemptId: string) => `/api/v1/review-attempts/${id(attemptId)}/answers`,
   bookmark: (questionId: string) => `/api/v1/questions/${id(questionId)}/bookmark`,
@@ -90,16 +90,6 @@ export function reviewAttempt(value: unknown) {
 }
 export type ReviewAttempt = ReturnType<typeof reviewAttempt>;
 
-/** 선택한 문항 하나가 실제로 배정되었는지 확인한 뒤에만 응시 화면을 엽니다. */
-export const selectedReviewAttempt = (questionId: string) => (value: unknown): ReviewAttempt => {
-  const attempt = reviewAttempt(value);
-  const [slot] = attempt.answers;
-  if (attempt.status !== 'IN_PROGRESS' || attempt.count !== 1 || attempt.answers.length !== 1
-    || slot.questionId !== questionId || (slot.question && slot.question.questionId !== questionId)) {
-    throw new BackendError('선택한 문항으로 복습 응시를 열지 못했어요.');
-  }
-  return attempt;
-};
 export const bookmarkResult = (v: unknown) => ({ bookmarked: bool(object(v).bookmarked) });
 
 /** 서버 전체 복습 아이템을 읽어서 오답/헷갈림 합집합과 중복 개수를 정확히 계산합니다.

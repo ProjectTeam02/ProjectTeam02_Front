@@ -17,9 +17,13 @@ import { loadAttemptItems, REVIEW, reviewAttempt, type ReviewAttempt, type Revie
 
 export default function ReviewMissionScreen({ attemptId }: { attemptId: string }) {
   const resource = useBackend(REVIEW.attempt(attemptId), reviewAttempt);
-  if (resource.data) return <Mission key={resource.data.attemptId} initial={resource.data} reload={resource.reload} />;
+  if (resource.data && resource.data.status !== 'ABANDONED') {
+    return <Mission key={resource.data.attemptId} initial={resource.data} reload={resource.reload} />;
+  }
   return <Screen title="복습 문제" back tabs>
-    <ApiStatus resource={resource} label="복습 응시" />
+    {resource.data?.status === 'ABANDONED'
+      ? <Notice>종료된 복습 응시예요. 복습 노트에서 다시 시작해 주세요.</Notice>
+      : <ApiStatus resource={resource} label="복습 응시" />}
     <LerenButton title="복습 노트로 돌아가기" variant="secondary" onPress={() => router.replace('/review')} />
   </Screen>;
 }

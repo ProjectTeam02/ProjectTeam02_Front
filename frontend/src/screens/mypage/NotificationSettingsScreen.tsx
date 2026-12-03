@@ -76,7 +76,7 @@ export default function NotificationSettingsScreen() {
     if (result.reminderEnabled && push.supported && !push.busy) void push.refresh();
   };
 
-  const permissionLabel = !push.supported ? '실제 기기의 Development Build에서 사용할 수 있어요'
+  const permissionLabel = !push.supported ? push.unavailableReason
     : push.busy ? '알림 상태 확인 중'
     : push.permissionGranted === true ? '알림 허용됨 · 기기 설정 열기'
     : push.permissionGranted === false ? push.canAskAgain ? '알림 권한 허용하기' : '기기 설정에서 허용하기'
@@ -129,7 +129,7 @@ export default function NotificationSettingsScreen() {
           <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>{permissionLabel}</Text>
         </View>
       </Pressable>
-      {!push.supported && <Notice>현재 환경에서는 서버에 학습 알림 설정만 저장할 수 있어요. 실제 푸시는 기기에 설치한 Development Build에서 테스트해 주세요.</Notice>}
+      {!push.supported && <Notice>학습 알림 시간은 계정에 저장돼요.</Notice>}
       {push.supported && push.busy && <Notice>기기 알림 연결을 확인하고 있어요.</Notice>}
       {push.supported && !push.busy && push.registered && !push.error && <Notice tone="success">이 기기의 푸시 알림 등록이 완료됐어요.</Notice>}
       {push.supported && !push.busy && push.permissionGranted === true && !push.registered && !push.error && <Notice>알림 권한은 허용됐지만 서버 기기 등록은 아직 완료되지 않았어요.</Notice>}

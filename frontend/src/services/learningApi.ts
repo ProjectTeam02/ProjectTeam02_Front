@@ -126,13 +126,26 @@ export const growthDecoder = (value: unknown) => {
 };
 export interface Submission {
   attemptId: string; quizId: string; choiceId: string; isCorrect: boolean; explanation: string | null;
+  choiceFeedbacks?: { choiceId: string; isCorrect: boolean; feedbackText: string | null }[];
   hpBefore: number; hpAfter: number; submittedCount: number; correctCount: number; status: AttemptStatus; rewardGranted: boolean;
 }
 export const submissionDecoder = (value: unknown): Submission => {
   const d = object(value);
-  return { attemptId: id(d.attemptId), quizId: id(d.quizId), choiceId: id(d.choiceId), isCorrect: bool(d.isCorrect), explanation: nullable(d.explanation),
+  const result: Submission = { attemptId: id(d.attemptId), quizId: id(d.quizId), choiceId: id(d.choiceId), isCorrect: bool(d.isCorrect), explanation: nullable(d.explanation),
     hpBefore: integer(d.hpBefore), hpAfter: integer(d.hpAfter), submittedCount: integer(d.submittedCount), correctCount: integer(d.correctCount),
     status: enumValue(d.status, ['IN_PROGRESS', 'PASSED', 'FAILED']), rewardGranted: bool(d.rewardGranted) };
+  // 일반 단계의 채점 응답에만 보기별 해설이 있습니다. 보스와 이전 응답은 공통 해설을 사용합니다.
+  if (d.choiceFeedbacks !== undefined) {
+    const entries = array(d.choiceFeedbacks, item => {
+      const entry = object(item);
+      return { choiceId: id(entry.choiceId), isCorrect: bool(entry.isCorrect), feedbackText: nullable(entry.feedbackText) };
+    });
+    if (entries.length !== 4 || new Set(entries.map(entry => entry.choiceId)).size !== 4
+      || entries.filter(entry => entry.isCorrect).length !== 1
+      || entries.find(entry => entry.choiceId === result.choiceId)?.isCorrect !== result.isCorrect) invalid();
+    result.choiceFeedbacks = entries;
+  }
+  return result;
 };
 
 export const activeProgressDecoder = (value: unknown) => array(object(value).items, item => {

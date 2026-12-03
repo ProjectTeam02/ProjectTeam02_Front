@@ -1,6 +1,6 @@
-/** 상태 조회와 실제 AI 생성 요청을 구분합니다. 생성은 정확히 true로 설정한 경우에만 허용합니다. */
+/** 학습자가 직접 보내는 튜터 질문은 기본 기능이며, 별도 생성 도구에는 기존 설정을 적용합니다. */
+export const TUTOR_MESSAGES_PATH = '/api/v1/tutor/messages';
 const GENERATION_PATHS = new Set([
-  '/api/v1/tutor/messages',
   '/api/v1/questions/generate',
   '/internal/v1/tutor/answer',
   '/internal/v1/questions/generate',
@@ -9,13 +9,13 @@ const GENERATION_PATHS = new Set([
 export class AiGenerationDisabledError extends Error {
   readonly code = 'AI_GENERATION_DISABLED';
   constructor() {
-    super('현재는 AI 연결 확인 모드입니다. 질문·문제 생성 요청은 비활성화되어 있어요.');
+    super('현재 설정에서 이 생성 도구를 사용할 수 없습니다.');
     this.name = 'AiGenerationDisabledError';
   }
 }
 
 /** 누락·대소문자·공백·다른 참값 표현을 활성화로 해석하지 않습니다. */
-export function isAiGenerationEnabled(): boolean {
+function isAiGenerationEnabled(): boolean {
   return process.env.EXPO_PUBLIC_AI_REQUESTS_ENABLED === 'true';
 }
 
