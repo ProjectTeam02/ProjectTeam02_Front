@@ -194,16 +194,18 @@ function RegionHotspot({
       ]}
     >
       {!hasColor ? (
-        // 입장 가능 여부가 확인되기 전에도 잠긴 지역과 같은 채도로 표시합니다.
-        <Svg width={landmarkSize} height={landmarkSize} accessible={false}>
-          <Defs>
-            <Filter id={mutedFilterId}>
-              <FeColorMatrix type="saturate" values={[0]} />
-            </Filter>
-          </Defs>
-          <SvgImage href={mapLandmarks[number]} width={landmarkSize} height={landmarkSize}
-            opacity={0.78} filter={`url(#${mutedFilterId})`} />
-        </Svg>
+        // 랜드마크의 이름은 버튼이 읽어 줍니다. 그림 숨김은 웹과 네이티브에서 공통 View가 처리합니다.
+        <View aria-hidden>
+          <Svg width={landmarkSize} height={landmarkSize}>
+            <Defs>
+              <Filter id={mutedFilterId}>
+                <FeColorMatrix type="saturate" values={[0]} />
+              </Filter>
+            </Defs>
+            <SvgImage href={mapLandmarks[number]} width={landmarkSize} height={landmarkSize}
+              opacity={0.78} filter={`url(#${mutedFilterId})`} />
+          </Svg>
+        </View>
       ) : (
         <Image
           source={mapLandmarks[number]}
