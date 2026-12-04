@@ -89,15 +89,17 @@ export default function ResultScreen() {
   </Screen>;
 
   // 결과 확인은 저장된 응시만 다시 조회합니다. 이 화면에서는 새 전투를 생성하지 않습니다.
-  if (!attempt) return <Screen title="결과 확인" tabs>
-    <Summary title="결과 저장을 확인하고 있어요" detail="보상 내역을 아직 확인하지 못했어요." tone="checking" />
-    <InfoCard title="전투를 다시 시작할 필요는 없어요"
-      detail="연결 상태를 확인하고 결과 저장을 다시 확인해 주세요." />
-    {result.httpStatus === 401 ? <ApiStatus resource={result} label="저장된 결과" />
-      : <LerenButton title="결과 다시 확인" onPress={result.reload} loading={result.status === 'loading'} loadingLabel="결과 확인 중" />}
-    <LerenButton title="홈으로 돌아가기" variant="secondary" onPress={home} />
-    <LinkRow title="학습 이력 보기" onPress={history} />
-  </Screen>;
+  if (!attempt) {
+    const checking = result.status === 'loading';
+    return <Screen title="결과 확인" tabs>
+      <Summary title={checking ? '결과 저장을 확인하고 있어요' : '저장된 결과를 확인하지 못했어요'}
+        detail={checking ? '응시 결과와 보상 지급 여부를 서버에서 조회하고 있어요.' : '학습 이력을 열거나 저장된 결과를 다시 조회할 수 있어요.'}
+        tone={checking ? 'checking' : 'failure'} />
+      {!checking && <ApiStatus resource={result} label="저장된 결과" />}
+      <LerenButton title="홈으로 돌아가기" variant="secondary" onPress={home} />
+      <LinkRow title="학습 이력 보기" onPress={history} />
+    </Screen>;
+  }
 
   const stageInfo = stage.data;
   const topic = topics.data?.items.find(item => item.topicId === stageInfo?.topicId);
@@ -105,11 +107,10 @@ export default function ResultScreen() {
   const relearn = passed && !boss && !rewarded;
   const exp = rewards.data?.find(item => item.stageId === attempt.stageId && item.type === 'EXP');
   const coins = rewards.data?.find(item => item.stageId === attempt.stageId && item.type === 'COIN');
-  const rewardAmounts = exp?.type === 'EXP' && coins?.type === 'COIN' ? [
-    { label: '전체 EXP', value: exp.totalExp },
-    { label: '경제 EXP', value: exp.economyExp },
-    { label: '코인', value: coins.coins },
-  ] : null;
+  // 지급 원장의 항목이 따로 도착해도 실제로 확인한 금액은 각각 표시합니다.
+  const rewardAmounts: { label: string; value: number }[] = [];
+  if (exp?.type === 'EXP') rewardAmounts.push({ label: '전체 EXP', value: exp.totalExp }, { label: '경제 EXP', value: exp.economyExp });
+  if (coins?.type === 'COIN') rewardAmounts.push({ label: '코인', value: coins.coins });
   const previousLevel = priorNumber(levelBefore);
   const previousExp = priorNumber(expBefore);
   const member = profile.status === 'success' ? profile.data : null;
@@ -172,10 +173,12 @@ export default function ResultScreen() {
         <Text style={s.rewardLabel}>경제 레벨</Text>
       </View>}
     </View>}
-    {rewarded && (rewardAmounts ? <RewardAmounts amounts={rewardAmounts} /> : <>
-      <InfoCard title="첫 통과 보상을 받았어요" detail="확인된 보상 금액은 성장 기록에서 확인할 수 있어요." />
-      {rewards.status === 'error' && <ApiStatus resource={rewards} label="보상 내역" />}
-    </>)}
+    {rewarded && <>
+      {rewardAmounts.length > 0 && <RewardAmounts amounts={rewardAmounts} />}
+      {rewards.status === 'success' && rewardAmounts.length === 0 &&
+        <InfoCard title="첫 통과 보상을 받았어요" detail="상세 지급 내역은 성장 기록에서 확인할 수 있어요." />}
+      {rewards.status !== 'success' && <ApiStatus resource={rewards} label="보상 내역" />}
+    </>}
     {!relearn && member?.totalExp != null && (
       <View style={s.growth}>
         <Text style={s.growthLabel}>전체 성장</Text>
