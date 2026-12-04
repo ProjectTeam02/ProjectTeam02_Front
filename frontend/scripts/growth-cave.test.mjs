@@ -1,7 +1,7 @@
 /** 지역별 발판 배치와 서버에서 받은 단계 수·잠금 상태가 함께 작동하는지 검사합니다. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import ts from 'typescript';
 import vm from 'node:vm';
 
@@ -20,6 +20,23 @@ const list = (n, done = 0) => Array.from({ length: n }, (_, index) => ({
   title: 'stage ' + (index + 1), progressStatus: index < done ? 'PASSED' : 'NOT_STARTED', isUnlocked: index <= done,
 }));
 const plain = value => JSON.parse(JSON.stringify(value));
+
+test('지역 지도 배경과 작은 화면의 목록 아이콘을 모두 번들에 포함합니다', () => {
+  const themeFile = new URL('../src/constants/stageImages.ts', import.meta.url);
+  const source = readFileSync(themeFile, 'utf8');
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
+  const themeModule = { exports: {}, require: (asset) => new URL(asset, themeFile) };
+  vm.runInNewContext(outputText, themeModule);
+
+  // 넓은 화면의 지도와 좁은 화면의 목록이 각각 참조하는 정적 파일을 확인합니다.
+  for (let topicNo = 1; topicNo <= 9; topicNo++) {
+    const { artwork, icon } = themeModule.exports.getStageTheme(topicNo);
+    for (const asset of [artwork, icon]) {
+      const file = statSync(asset);
+      assert.ok(file.isFile() && file.size > 0, asset.pathname);
+    }
+  }
+});
 
 test('0/5~5/5 진행 화면은 서버가 허용한 다음 단계와 완료를 표시합니다', () => {
   for (let done = 0; done <= 5; done++) {
