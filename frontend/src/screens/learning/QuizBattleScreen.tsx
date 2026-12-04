@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import ReviewBookmark from '../../components/game/ReviewBookmark';
 import BattleScene from '../../components/game/BattleScene';
 import { heroImage } from '../../constants/heroImage';
+import { getStageTheme } from '../../constants/stageImages';
 import Screen from '../../components/ui/Screen';
 import { Body, Empty, Heading, Notice } from '../../components/ui/Primitives';
 import { ApiStatus } from '../../components/ui/ApiStatus';
@@ -12,10 +13,10 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import LerenButton from '../../components/common/LerenButton';
 import LerenCard from '../../components/common/LerenCard';
 import LerenOption from '../../components/common/LerenOption';
-import { useBackendAction } from '../../hooks/useBackend';
+import { useBackend, useBackendAction } from '../../hooks/useBackend';
 import { useLearningQuery } from '../../hooks/useLearningQuery';
 import { useBackendProfile } from '../../context/BackendProfileContext';
-import { abandonedAttemptDecoder, attemptDecoder, isLearningId, LEARNING_PATHS, quizStartRequest, stageDetailDecoder, submissionDecoder, submissionKey, type Question, type Submission } from '../../services/learningApi';
+import { abandonedAttemptDecoder, attemptDecoder, isLearningId, LEARNING_PATHS, quizStartRequest, stageDetailDecoder, submissionDecoder, submissionKey, topicsDecoder, type Question, type Submission } from '../../services/learningApi';
 
 type GrowthBefore = { level: number; totalExp: number };
 
@@ -27,6 +28,11 @@ export default function QuizBattleScreen() {
   const latestFeedback = feedback?.attemptId === attemptId ? feedback : null;
   const activeStageId = attempt.data?.stageId ?? latestFeedback?.stageId ?? stageId;
   const stage = useLearningQuery(isLearningId(activeStageId) ? LEARNING_PATHS.stage(activeStageId) : null, stageDetailDecoder);
+  const topics = useBackend(isLearningId(activeStageId) ? LEARNING_PATHS.topics : null, topicsDecoder);
+  // 응시 복원과 보스 전투도 실제 스테이지의 주제 ID로 같은 지역 배경을 찾습니다.
+  const topicId = stage.data?.topicId;
+  const topic = topics.data?.items.find(item => item.topicId === topicId);
+  const backdrop = topic && getStageTheme(topic.topicNo)?.artwork;
   const isBossStage = stage.data?.stageType === 'BOSS';
   const isRelearn = stage.data?.progressStatus === 'PASSED' && !isBossStage;
   const action = useBackendAction();
@@ -101,7 +107,8 @@ export default function QuizBattleScreen() {
     {!attemptId ? <>
       <ApiStatus resource={stage} label="퀴즈 단계" />
       {stage.data && <>
-        <BattleScene boss={stage.data.stageType === 'BOSS'} hero={heroImage(profile.data?.characterClass)} hp={stage.data.initialMonsterHp} maxHp={stage.data.initialMonsterHp} />
+        <BattleScene boss={isBossStage} hero={heroImage(profile.data?.characterClass)} backdrop={backdrop}
+          hp={stage.data.initialMonsterHp} maxHp={stage.data.initialMonsterHp} />
         <LerenCard title={stage.data.title} description={stage.data.description ?? undefined} />
         <>
           <Body>최대 {stage.data.maxQuestionCount}문제</Body>
@@ -114,8 +121,9 @@ export default function QuizBattleScreen() {
       <ApiStatus resource={attempt} label="나의 응시" />
       {stage.data && battleProgress && <BattleScene
         key={attemptId}
-        boss={stage.data.stageType === 'BOSS'}
+        boss={isBossStage}
         hero={heroImage(profile.data?.characterClass)}
+        backdrop={backdrop}
         hp={'hpAfter' in battleProgress ? battleProgress.hpAfter : battleProgress.hp}
         maxHp={stage.data.initialMonsterHp}
         progress={battleProgress}

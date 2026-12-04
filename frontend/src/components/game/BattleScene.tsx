@@ -1,4 +1,5 @@
-/** Figma 16번 전투. 서버에 저장된 정오답 수를 양쪽 전진 위치에 반영합니다. */
+/** 지역 일러스트를 배경으로 전투를 그리고, 서버의 정오답 수를 양쪽 전진 위치에 반영합니다. */
+import { Image as ExpoImage } from 'expo-image';
 import { useEffect, useMemo, useState } from 'react';
 import { Animated, Easing, Image, Platform, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -6,7 +7,7 @@ import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { Body, Progress, Row } from '../ui/Primitives';
 
 interface Props {
-  boss: boolean; hero?: ImageSourcePropType; hp: number; maxHp?: number;
+  boss: boolean; hero?: ImageSourcePropType; backdrop?: number; hp: number; maxHp?: number;
   progress?: { submittedCount: number; correctCount: number };
   maxAttacks?: number;
   feedback?: { isCorrect: boolean; quizId: string } | null;
@@ -47,7 +48,7 @@ function AttackImpact({ player }: { player: boolean }) {
   );
 }
 
-export default function BattleScene({ boss, hero, hp, maxHp, progress, maxAttacks, feedback }: Props) {
+export default function BattleScene({ boss, hero, backdrop, hp, maxHp, progress, maxAttacks, feedback }: Props) {
   const [fieldWidth, setFieldWidth] = useState(0);
   const [flash] = useState(() => new Animated.Value(0));
   const submitted = progress?.submittedCount ?? 0;
@@ -76,11 +77,20 @@ export default function BattleScene({ boss, hero, hp, maxHp, progress, maxAttack
     : FIELD_PADDING + HERO_WIDTH + heroSteps * stepDistance;
 
   return <View style={s.arena}>
-    <Row style={s.head}><Text style={s.label}>{boss ? '지식 골렘' : '선택 슬라임'}</Text><Body>HP {hp}{maxHp !== undefined ? ' / ' + maxHp : ''}</Body></Row>
-    {!!maxHp && <Progress value={hp / maxHp} />}
+    <View style={s.head}>
+      <Row style={s.titleRow}>
+        <Text style={s.label}>{boss ? '지식 골렘' : '선택 슬라임'}</Text>
+        <Text style={s.hp}>HP {hp}{maxHp !== undefined ? ' / ' + maxHp : ''}</Text>
+      </Row>
+      {!!maxHp && <Progress value={hp / maxHp} />}
+    </View>
     <View style={s.field} onLayout={({ nativeEvent }) => setFieldWidth(nativeEvent.layout.width)}>
+      {/* 이미지 레이어만 흐리게 해서 캐릭터와 타격 효과의 대비를 유지합니다. */}
+      {backdrop !== undefined && <View pointerEvents="none" aria-hidden style={StyleSheet.absoluteFill}>
+        <ExpoImage source={backdrop} contentFit="cover" style={[StyleSheet.absoluteFill, s.backdrop]} />
+      </View>}
       <Animated.View style={[s.fighter, { transform: [{ translateX: heroX }] }]}>
-        {hero ? <Image source={hero} resizeMode="contain" style={s.hero} accessibilityLabel="내 영웅" /> : <Body>내 영웅</Body>}
+        {hero ? <Image source={hero} resizeMode="contain" style={s.hero} accessibilityLabel="내 영웅" /> : <Body style={s.fallbackHero}>내 영웅</Body>}
       </Animated.View>
       {submitted === 0 && <View pointerEvents="none" style={s.vsLabel}><Text style={s.vs}>VS</Text></View>}
       <Animated.View style={{ transform: [{ translateX: enemyX }] }}>
@@ -104,12 +114,17 @@ export default function BattleScene({ boss, hero, hp, maxHp, progress, maxAttack
   </View>;
 }
 const s = StyleSheet.create({
-  arena: { borderColor: COLORS.line, borderWidth: 1, borderRadius: 16, padding: 14, gap: 8, backgroundColor: COLORS.soft },
-  head: { justifyContent: 'space-between' }, label: { ...TYPOGRAPHY.label, color: COLORS.ink },
-  field: { minHeight: 94, paddingHorizontal: FIELD_PADDING, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
+  arena: { borderRadius: 16, overflow: 'hidden', backgroundColor: '#173264' },
+  head: { paddingHorizontal: 14, paddingVertical: 10, gap: 6 },
+  titleRow: { justifyContent: 'space-between' },
+  label: { ...TYPOGRAPHY.label, color: COLORS.surface, flexShrink: 1 },
+  hp: { ...TYPOGRAPHY.label, color: '#FFD777' },
+  field: { minHeight: 132, paddingHorizontal: FIELD_PADDING, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#14254D' },
+  backdrop: { opacity: 0.58 },
   fighter: { width: HERO_WIDTH, minHeight: 72, alignItems: 'center', justifyContent: 'center' },
   hero: { width: HERO_WIDTH, height: 72 }, boss: { width: BOSS_WIDTH, height: 91 },
+  fallbackHero: { color: COLORS.surface },
   vsLabel: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
-  vs: { color: COLORS.muted, ...TYPOGRAPHY.label },
-  impact: { position: 'absolute', bottom: 25 },
+  vs: { ...TYPOGRAPHY.label, color: COLORS.surface },
+  impact: { position: 'absolute', top: '50%', marginTop: -IMPACT_SIZE / 2 },
 });
