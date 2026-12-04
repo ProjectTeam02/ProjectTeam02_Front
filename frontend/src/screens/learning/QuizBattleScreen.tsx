@@ -138,8 +138,9 @@ export default function QuizBattleScreen() {
               onPress={() => setSelection({ questionId: question.id, choiceId: choice.id })} />)}
             {shownFeedback ? <>
               <Notice tone={shownFeedback.isCorrect ? 'success' : 'error'}>{shownFeedback.isCorrect ? '정답입니다.' : '오답입니다.'}</Notice>
-              <ReviewBookmark key={question.id} questionId={question.id} />
-              <AnswerExplanations key={question.id} choices={question.choices} feedback={shownFeedback} />
+              {/* 새 문항에서 북마크와 해설을 초기화하면서 두 구성 요소의 키를 구분합니다. */}
+              <ReviewBookmark key={`bookmark:${question.id}`} questionId={question.id} />
+              <AnswerExplanations key={`explanations:${question.id}`} choices={question.choices} feedback={shownFeedback} />
               <LerenButton title={shownFeedback.status === 'IN_PROGRESS' ? '다음 문제' : '저장된 결과 보기'} onPress={() => {
                 if (shownFeedback.status === 'IN_PROGRESS') attempt.reload(); else openResult(shownFeedback.attemptId, shownFeedback.growthBefore);
               }} />
