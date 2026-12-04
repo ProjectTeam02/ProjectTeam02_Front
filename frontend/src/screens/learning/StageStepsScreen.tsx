@@ -161,7 +161,7 @@ export default function StageStepsScreen() {
         title: stageTitle(lockedStage, theme?.bossTitle),
         stepLabel: `${lockedStage.stageNo}단계${lockedStage.stageType === 'BOSS' ? ' · BOSS' : ''}`,
         detail: previousStage
-          ? `${previousStage.stageNo}단계 ‘${stageTitle(previousStage, theme?.bossTitle)}’를 완료하면 열려요.`
+          ? `${previousStage.stageNo}단계 ‘${stageTitle(previousStage, theme?.bossTitle)}’ 완료 후 열려요.`
           : lockedStage.stageNo > 1 ? '이전 단계를 완료하면 열려요.' : '선행 지역의 보스를 통과하면 열려요.',
       } : null}
       onClose={() => setLockedStageId(null)}
