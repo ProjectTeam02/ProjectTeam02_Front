@@ -1,4 +1,4 @@
-/** Figma 13-1에서 내보낸 테마 배경·아이콘과 지역별 진행도 색상을 제공합니다. */
+/** Figma 13-2의 캐릭터 없는 테마 배경과 지역별 진행도 색상, 목록용 아이콘을 제공합니다. */
 import type { ImageSourcePropType } from 'react-native';
 
 export type StageTheme = {
@@ -30,7 +30,7 @@ const themes: Partial<Record<number, StageTheme>> = {
     icon: require('../../assets/stages/stage_02_icon.webp'),
   },
   3: {
-    title: '자금의 정원',
+    title: '이자의 정원',
     description: '정원의 길을 따라 금리와 대출의 원리를 익혀요.',
     accent: '#2D6D3E',
     surface: '#E6F5E8',
@@ -56,8 +56,8 @@ const themes: Partial<Record<number, StageTheme>> = {
   6: {
     title: '가치의 저울',
     description: '저울로 채권의 지급 시점과 가격 민감도를 살펴봐요.',
-    accent: '#424989',
-    surface: '#EEEDFD',
+    accent: '#246470',
+    surface: '#E3F2F4',
     artwork: require('../../assets/stages/stage_06_background.webp'),
     icon: require('../../assets/stages/stage_06_icon.webp'),
   },
@@ -70,7 +70,7 @@ const themes: Partial<Record<number, StageTheme>> = {
     icon: require('../../assets/stages/stage_07_icon.webp'),
   },
   8: {
-    title: '교환의 관문',
+    title: '결제의 관문',
     description: '관문을 오가는 거래로 돈이 전달되는 흐름을 배워요.',
     accent: '#235F8D',
     surface: '#E5F4FF',

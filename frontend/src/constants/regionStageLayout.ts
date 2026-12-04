@@ -2,28 +2,35 @@
 import type { Stage } from '../services/learningApi';
 
 export type StageState = 'locked' | 'available' | 'inProgress' | 'passed';
-export const STAGE_MAP_WIDTH = 366;
-export const STAGE_MAP_HEIGHT = 471;
-export const STAGE_MARKER_WIDTH = 42;
-export const STAGE_MARKER_HEIGHT = 34;
-export const STAGE_MARKER_TOUCH = 44;
-export const STAGE_CARD_WIDTH = 138;
-export const STAGE_CARD_HEIGHT = 64;
+export const STAGE_MAP_WIDTH = 358;
+export const STAGE_MAP_HEIGHT = 460;
+export const STAGE_TOUCH_HEIGHT = 44;
+export const STAGE_PLATFORM_RADIUS = 39;
+export const STAGE_BADGE_WIDTH = 54;
+export const BOSS_BADGE_WIDTH = 78;
+export const BOSS_BADGE_OFFSET = 56;
 
-type StageSlot = readonly [markerX: number, markerY: number, cardX: number, cardY: number];
+type StageSlot = readonly [platformX: number, platformY: number];
 
-// 366 × 471 지도에서 발판 중심과 카드 좌상단입니다. 네 번째 카드는 발판 왼쪽에 둡니다.
+// Figma 13-2의 358 × 460 배경에서 발판 윗면 중심을 아래에서 위로 기록합니다.
 export const REGION_STAGE_SLOTS: Readonly<Partial<Record<number, readonly StageSlot[]>>> = {
-  1: [[162, 380, 204, 350], [114, 296, 180, 277], [138, 226, 182, 200], [200, 161, 22, 118], [186, 101, 214, 47]],
-  2: [[176, 392, 218, 362], [123, 301, 191, 282], [143, 230, 187, 204], [204, 161, 26, 118], [193, 99, 221, 43]],
-  3: [[176, 388, 218, 358], [122, 301, 188, 282], [142, 231, 186, 205], [204, 163, 26, 120], [193, 99, 221, 45]],
-  4: [[173, 388, 215, 358], [123, 307, 189, 288], [141, 236, 185, 210], [199, 172, 21, 129], [189, 109, 217, 55]],
-  5: [[163, 381, 205, 351], [113, 296, 179, 277], [136, 229, 180, 203], [202, 161, 24, 118], [184, 103, 212, 49]],
-  6: [[162, 381, 204, 351], [115, 296, 181, 277], [137, 227, 181, 201], [201, 160, 23, 117], [186, 103, 214, 49]],
-  7: [[161, 384, 203, 354], [115, 297, 181, 278], [137, 229, 181, 203], [201, 160, 23, 117], [183, 103, 211, 49]],
-  8: [[162, 381, 204, 351], [115, 296, 181, 277], [136, 228, 180, 202], [202, 160, 24, 117], [184, 102, 212, 48]],
-  9: [[167, 393, 209, 363], [118, 300, 184, 281], [140, 226, 184, 200], [205, 151, 27, 108], [190, 88, 218, 34]],
+  1: [[153, 397], [110, 311], [137, 241], [199, 174], [178, 115]],
+  2: [[143, 387], [112, 304], [133, 237], [195, 175], [179, 117]],
+  3: [[150, 400], [105, 316], [137, 250], [198, 178], [179, 119]],
+  4: [[145, 406], [118, 320], [131, 252], [197, 186], [178, 126]],
+  5: [[150, 394], [103, 314], [137, 244], [198, 173], [178, 111]],
+  6: [[154, 396], [111, 312], [136, 242], [198, 178], [175, 114]],
+  7: [[146, 397], [106, 314], [141, 243], [197, 181], [181, 124]],
+  8: [[150, 397], [114, 313], [138, 240], [199, 176], [177, 115]],
+  9: [[148, 396], [110, 314], [139, 242], [200, 179], [178, 114]],
 };
+
+// 발판 배지와 상단 진행도 표시에 동일한 상태 색상을 적용합니다.
+export function stageStatusColor(state: StageState, accent: string) {
+  if (state === 'passed') return '#185D42';
+  if (state === 'locked') return '#475362';
+  return accent;
+}
 
 export function getStageState(stage: Pick<Stage, 'progressStatus' | 'isUnlocked'>): StageState {
   if (stage.progressStatus === 'PASSED') return 'passed';
@@ -40,25 +47,18 @@ export function stageTitle(stage: Pick<Stage, 'stageType' | 'title'>, bossTitle?
   return stage.stageType === 'BOSS' ? bossTitle ?? stage.title : stage.title;
 }
 
-// 시안에서 단어 단위 줄바꿈을 지정한 제목에만 적용하고 접근성 문구에는 서버 제목을 그대로 사용합니다.
-const illustratedTitleWrap: Partial<Record<string, string>> = {
-  '합리적 선택과 한계적 사고': '합리적 선택과\n한계적 사고',
-  '물가상승률과 인플레이션': '물가상승률과\n인플레이션',
-  '채권의 구조와 현금흐름': '채권의 구조와\n현금흐름',
-  '유동성 위험과 지급불능': '유동성 위험과\n지급불능',
-};
-
-export function stageCardTitle(title: string) {
-  return illustratedTitleWrap[title] ?? title;
-}
-
 export function getStageProgress(stages: readonly Stage[]) {
   const ordered = [...stages].sort((a, b) => a.stageNo - b.stageNo);
+  const cleared = ordered.filter(stage => stage.progressStatus === 'PASSED');
+  const next = ordered.find(stage => canOpenStage(stage) && stage.progressStatus !== 'PASSED');
+  const clearedBoss = cleared.find(stage => stage.stageType === 'BOSS');
   return {
     ordered,
-    done: ordered.filter(stage => stage.progressStatus === 'PASSED').length,
-    next: ordered.find(stage => canOpenStage(stage) && stage.progressStatus !== 'PASSED'),
-    bossPassed: ordered.some(stage => stage.stageType === 'BOSS' && stage.progressStatus === 'PASSED'),
+    done: cleared.length,
+    next,
+    bossPassed: !!clearedBoss,
+    // 진행할 발판을 우선하고, 더 열릴 단계가 없으면 보스 또는 마지막 완료 발판에 섭니다.
+    player: next ?? clearedBoss ?? cleared[cleared.length - 1],
   };
 }
 
@@ -74,16 +74,6 @@ export function getStagePages(stages: readonly Stage[]): Stage[][] {
 export function getStageSlot(topicNo: number, index: number, page: readonly Stage[]) {
   const topSlot = index === page.length - 1 && page[index]?.stageType === 'BOSS';
   return REGION_STAGE_SLOTS[topicNo]?.[topSlot ? 4 : index];
-}
-
-export function getStageConnector([x, y, cardX, cardY]: StageSlot) {
-  const cardOnLeft = cardX < x;
-  const markerEdge = STAGE_MARKER_WIDTH / 2 - 4;
-  const fromX = x + (cardOnLeft ? -markerEdge : markerEdge);
-  const fromY = y + STAGE_MARKER_HEIGHT * 0.22;
-  const toX = cardOnLeft ? cardX + STAGE_CARD_WIDTH + 2 : cardX - 2;
-  const toY = Math.min(cardY + STAGE_CARD_HEIGHT - 12, Math.max(cardY + 12, fromY));
-  return { fromX, fromY, toX, toY };
 }
 
 export function stagePage(pages: readonly (readonly Stage[])[], stageId?: string): number {

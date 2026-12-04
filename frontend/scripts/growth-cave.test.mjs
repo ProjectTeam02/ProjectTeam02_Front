@@ -1,7 +1,7 @@
 /** 지역별 발판 배치와 서버에서 받은 단계 수·잠금 상태가 함께 작동하는지 검사합니다. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import ts from 'typescript';
 import vm from 'node:vm';
 
@@ -11,8 +11,8 @@ assert.equal(result.diagnostics.filter(d => d.category === ts.DiagnosticCategory
 const context = { exports: {} };
 vm.runInNewContext(result.outputText, context);
 const {
-  getStageState, canOpenStage, getStageProgress, getStagePages, getStageSlot, stageCardTitle, stagePage, getStageConnector, REGION_STAGE_SLOTS,
-  STAGE_MAP_WIDTH, STAGE_MAP_HEIGHT, STAGE_MARKER_HEIGHT, STAGE_MARKER_TOUCH, STAGE_CARD_WIDTH, STAGE_CARD_HEIGHT, STAGE_MARKER_WIDTH,
+  getStageState, canOpenStage, getStageProgress, getStagePages, getStageSlot, stagePage, REGION_STAGE_SLOTS,
+  STAGE_MAP_WIDTH, STAGE_MAP_HEIGHT, STAGE_PLATFORM_RADIUS, STAGE_TOUCH_HEIGHT, STAGE_BADGE_WIDTH, BOSS_BADGE_WIDTH, BOSS_BADGE_OFFSET,
 } = context.exports;
 
 const list = (n, done = 0) => Array.from({ length: n }, (_, index) => ({
@@ -21,6 +21,23 @@ const list = (n, done = 0) => Array.from({ length: n }, (_, index) => ({
 }));
 const plain = value => JSON.parse(JSON.stringify(value));
 
+test('지역 지도 배경과 작은 화면의 목록 아이콘을 모두 번들에 포함합니다', () => {
+  const themeFile = new URL('../src/constants/stageImages.ts', import.meta.url);
+  const source = readFileSync(themeFile, 'utf8');
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
+  const themeModule = { exports: {}, require: (asset) => new URL(asset, themeFile) };
+  vm.runInNewContext(outputText, themeModule);
+
+  // 넓은 화면의 지도와 좁은 화면의 목록이 각각 참조하는 정적 파일을 확인합니다.
+  for (let topicNo = 1; topicNo <= 9; topicNo++) {
+    const { artwork, icon } = themeModule.exports.getStageTheme(topicNo);
+    for (const asset of [artwork, icon]) {
+      const file = statSync(asset);
+      assert.ok(file.isFile() && file.size > 0, asset.pathname);
+    }
+  }
+});
+
 test('0/5~5/5 진행 화면은 서버가 허용한 다음 단계와 완료를 표시합니다', () => {
   for (let done = 0; done <= 5; done++) {
     const stages = list(5, done);
@@ -28,6 +45,7 @@ test('0/5~5/5 진행 화면은 서버가 허용한 다음 단계와 완료를 �
     assert.equal(progress.done, done);
     assert.equal(progress.next?.stageNo, done < 5 ? done + 1 : undefined);
     assert.equal(progress.bossPassed, done === 5);
+    assert.equal(progress.player?.stageNo, Math.min(done + 1, 5));
     assert.deepEqual(plain(stages.map(getStageState)), stages.map((_, index) =>
       index < done ? 'passed' : index === done ? 'available' : 'locked'));
   }
@@ -65,32 +83,25 @@ test('단계 수가 다르거나 목록이 역순이어도 모든 서버 ID가 �
   assert.equal(getStageSlot(10, 0, list(5)), undefined);
 });
 
-test('9개 지도에서 4단계 카드는 왼쪽이며 최소 화면 폭에서도 발판을 가리지 않습니다', () => {
+test('9개 테마에서 발판과 오른쪽 배지가 지도 안에 있고 최소 화면 폭에서도 터치 영역이 겹치지 않습니다', () => {
   assert.equal(Object.keys(REGION_STAGE_SLOTS).length, 9);
-  const minimumScale = (350 - 24) / STAGE_MAP_WIDTH;
-  const radius = STAGE_MARKER_TOUCH / minimumScale / 2;
-  const intersects = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  const minimumScale = (350 - 32) / STAGE_MAP_WIDTH;
+  const touchHalfHeight = STAGE_TOUCH_HEIGHT / minimumScale / 2;
   for (const slots of Object.values(REGION_STAGE_SLOTS)) {
     assert.equal(slots.length, 5);
-    const cards = slots.map(([, , x, y]) => ({ x, y, w: STAGE_CARD_WIDTH, h: STAGE_CARD_HEIGHT }));
-    slots.forEach((slot, index) => {
-      const [x, y] = slot;
-      const card = cards[index];
-      const marker = { x: x - STAGE_MARKER_TOUCH / 2, y: y - radius, w: radius * 2, h: radius * 2 };
-      assert.ok(cards.every(other => !intersects(marker, other)));
-      assert.ok(cards.every((other, position) => position === index || !intersects(card, other)));
-      assert.ok(card.x >= 0 && card.x + card.w <= STAGE_MAP_WIDTH && card.y >= 0 && card.y + card.h <= STAGE_MAP_HEIGHT);
-      assert.ok(x - radius > 0 && x + radius < STAGE_MAP_WIDTH && y - radius > 0 && y + radius < STAGE_MAP_HEIGHT);
-      assert.ok(index === 3 ? card.x + card.w < x - STAGE_MARKER_WIDTH / 2 : card.x > x + STAGE_MARKER_WIDTH / 2);
-      const { fromX, fromY, toX, toY } = getStageConnector(slot);
-      assert.ok(index === 3 ? toX < fromX : toX > fromX);
-      assert.ok(fromY > y && fromY < y + STAGE_MARKER_HEIGHT / 2 && toY >= card.y && toY <= card.y + card.h);
+    slots.forEach(([x, y], index) => {
+      const isBoss = index === 4;
+      const badgeRight = x + (isBoss ? BOSS_BADGE_OFFSET + BOSS_BADGE_WIDTH : STAGE_PLATFORM_RADIUS + STAGE_BADGE_WIDTH);
+      assert.ok(x - STAGE_PLATFORM_RADIUS >= 0 && badgeRight <= STAGE_MAP_WIDTH);
+      assert.ok(y - touchHalfHeight >= 0 && y + touchHalfHeight <= STAGE_MAP_HEIGHT);
+      if (index > 0) assert.ok(slots[index - 1][1] - y > touchHalfHeight * 2);
     });
   }
-  assert.deepEqual(plain(REGION_STAGE_SLOTS[2][3]), [204, 161, 26, 118]);
 });
 
-test('시안에서 지정한 제목은 단어를 나누지 않고 새 서버 제목은 그대로 사용합니다', () => {
-  assert.equal(stageCardTitle('물가상승률과 인플레이션'), '물가상승률과\n인플레이션');
-  assert.equal(stageCardTitle('새로운 서버 학습 제목'), '새로운 서버 학습 제목');
+test('열린 다음 발판이 없으면 캐릭터는 마지막 완료 발판에 표시됩니다', () => {
+  const stages = list(5, 2);
+  stages[2].isUnlocked = false;
+  assert.equal(getStageProgress(stages).player?.stageNo, 2);
+  assert.equal(getStageProgress(list(5).map(stage => ({ ...stage, isUnlocked: false }))).player, undefined);
 });
