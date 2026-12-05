@@ -1,4 +1,4 @@
-/** Figma 22-01, 22-02, 22-08~09, 22-12~14: 복습 노트 및 필터. */
+/** 22-ex 복습 노트 홈·목록·개념별 복습을 기존 진입 경로에서 제공합니다. */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -6,198 +6,175 @@ import Screen from '../../components/ui/Screen';
 import { ApiStatus } from '../../components/ui/ApiStatus';
 import { Body, Heading, LinkRow, Notice } from '../../components/ui/Primitives';
 import LerenButton from '../../components/common/LerenButton';
-import ReviewBookmark from '../../components/game/ReviewBookmark';
-import { ReviewHero, ReviewPanel, ReviewPanelBody, ReviewPanelTitle, ReviewRow, ReviewTabs } from '../../components/game/ReviewFigmaUI.tsx';
+import { ReviewHero, ReviewPanel, ReviewPanelBody, ReviewPanelTitle, ReviewRow, ReviewTabs } from '../../components/game/ReviewFigmaUI';
 import ReviewMissionScreen from './ReviewMissionScreen';
+import ReviewItemScreen from './ReviewItemScreen';
 import { useAuth } from '../../context/AuthContext';
-import { useBackend, useBackendAction } from '../../hooks/useBackend';
+import { useBackendAction } from '../../hooks/useBackend';
 import { useLearningQuery } from '../../hooks/useLearningQuery';
+import { BackendError } from '../../services/backend';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
-import { conceptDecoder, isLearningId, LEARNING_PATHS } from '../../services/learningApi';
+import { isLearningId } from '../../services/learningApi';
 import { STATISTICS_PATHS, conceptsDecoder } from '../../services/statisticsApi';
 import { dueMissions, loadNotebookItems, REVIEW, reviewAttempt, type ReviewFilter, type ReviewItem } from '../../services/reviewApi';
 
 const PAGE_SIZE = 10;
-const EMPTY_REVIEW_ITEMS: ReviewItem[] = [];
+const EMPTY: ReviewItem[] = [];
+type Section = 'home' | 'list' | 'concepts';
 
 export default function ReviewScreen() {
-  const params = useLocalSearchParams<{ attemptId?: string; filter?: string }>();
+  const params = useLocalSearchParams<{ attemptId?: string; filter?: string; itemId?: string; lane?: string }>();
   const { session } = useAuth();
   if (params.attemptId) {
     return isLearningId(params.attemptId)
-      ? <ReviewMissionScreen key={params.attemptId} attemptId={params.attemptId} />
-      : <Screen title="복습 임무" tabs><Notice tone="error">복습 응시 번호가 올바르지 않아요.</Notice><LerenButton title="복습 노트 보기" onPress={() => router.replace('/review')} /></Screen>;
+      ? <ReviewMissionScreen key={`${session?.user.userId}:${params.attemptId}`} attemptId={params.attemptId}
+          sourceItemId={isLearningId(params.itemId) ? params.itemId : undefined} lane={params.lane === 'reserve' ? 'reserve' : undefined} />
+      : <Screen title="복습 문제"><Notice tone="error">복습 응시 번호가 올바르지 않아요.</Notice><LerenButton title="복습 노트 보기" onPress={() => router.replace('/review')} /></Screen>;
   }
   const initialFilter: ReviewFilter = params.filter === 'WRONG' || params.filter === 'BOOKMARK' ? params.filter : 'ALL';
-  return <Notebook key={`${session?.user.userId ?? 'guest'}:${initialFilter}`} initialFilter={initialFilter} />;
+  return <Notebook key={`${session?.user.userId ?? 'guest'}:${initialFilter}:${params.itemId ?? ''}:${params.lane ?? ''}`}
+    initialFilter={initialFilter} initialItemId={isLearningId(params.itemId) ? params.itemId : undefined} initialReserve={params.lane === 'reserve'} />;
 }
 
-function ItemPreview({ item, conceptTitle, onBack, onSaved, onStartRecommended, busy, error }: {
-  item: ReviewItem;
-  conceptTitle: string;
-  onBack: () => void;
-  onSaved: (bookmarked: boolean) => void;
-  onStartRecommended?: () => void;
-  busy: boolean;
-  error: string;
+function Notebook({ initialFilter, initialItemId, initialReserve }: {
+  initialFilter: ReviewFilter; initialItemId?: string; initialReserve: boolean;
 }) {
-  const concept = useBackend(item.conceptId ? LEARNING_PATHS.concept(item.conceptId) : null, conceptDecoder);
-  const description = [item.wrongCount > 0 && `오답 ${item.wrongCount}회`, item.bookmarked && '헷갈림 저장됨'].filter(Boolean).join(' · ');
-  return <Screen title={`${conceptTitle === '복습 문항' ? '문항' : conceptTitle} 복습`} tabs back onBack={onBack}>
-    <ReviewHero title="복습 문항 미리보기" description="문제와 보기를 읽고 관련 개념을 확인해 보세요." />
-    <ReviewPanel>
-      <ReviewPanelTitle>{item.title}</ReviewPanelTitle>
-      {item.choices.map((choice, i) => <Text key={choice.id} style={s.previewChoice}>{i + 1}  {choice.content}</Text>)}
-    </ReviewPanel>
-    {!!description && <ReviewPanel tone="muted"><ReviewPanelBody>지난 학습 기록 · {description}</ReviewPanelBody></ReviewPanel>}
-    <ReviewBookmark key={item.questionId} questionId={item.questionId} initial={item.bookmarked} onSaved={onSaved} />
-    {concept.data && <ReviewPanel tone="soft">
-      <ReviewPanelTitle>{concept.data.title}</ReviewPanelTitle>
-      <ReviewPanelBody>{concept.data.shortDefinition ?? concept.data.summary ?? '학습 개념을 다시 확인해 보세요.'}</ReviewPanelBody>
-    </ReviewPanel>}
-    {concept.status === 'error' && <ApiStatus resource={concept} label="관련 개념" />}
-    {onStartRecommended && <>
-      <Body muted>추천 복습에서는 노트의 오답과 헷갈림 문항 중 최대 5문제를 풀어요.</Body>
-      <LerenButton title="추천 문제 복습 시작" disabled={busy} loading={busy} onPress={onStartRecommended} />
-    </>}
-    {error ? <Notice tone="error">{error}</Notice> : null}
-    <LerenButton title="복습 노트로 돌아가기" variant="secondary" onPress={onBack} />
-    <LinkRow title="AI 튜터에게 질문" onPress={() => router.push({ pathname: '/tutor', params: { concept: concept.data?.title ?? item.conceptCode } })} />
-  </Screen>;
-}
-
-function Notebook({ initialFilter }: { initialFilter: ReviewFilter }) {
   const { session } = useAuth();
   const token = session?.accessToken;
+  const [section, setSection] = useState<Section>(initialItemId || initialFilter !== 'ALL' ? 'list' : 'home');
   const [filter, setFilter] = useState<ReviewFilter>(initialFilter);
+  const [conceptFilter, setConceptFilter] = useState<string>();
   const [requestedPage, setPage] = useState(1);
   const [selected, setSelected] = useState<ReviewItem | null>(null);
+  const [openedFromLink, setOpenedFromLink] = useState(!!initialItemId);
   const [loadResult, setLoadResult] = useState<{
-    token: string;
-    reloadCount: number;
-    items: ReviewItem[];
-    error: string;
-  } | null>(null);
-  const [reloadCount, setReloadCount] = useState(0);
-  const currentLoad = loadResult &&
-    loadResult.token === token &&
-    loadResult.reloadCount === reloadCount
-    ? loadResult : null;
-  const items = currentLoad?.items ?? EMPTY_REVIEW_ITEMS;
-  const loading = !!token && !currentLoad;
-  const loadError = !token
-    ? '로그인 후 복습 노트를 확인해 주세요.'
-    : currentLoad?.error ?? '';
+    token: string; version: number; items: ReviewItem[]; error?: unknown;
+  }>();
+  const [version, setVersion] = useState(0);
+  const refresh = useCallback(() => setVersion(value => value + 1), []);
+  const current = loadResult?.token === token && loadResult?.version === version ? loadResult : undefined;
+  const items = current?.items ?? EMPTY;
+  const loading = !!token && !current;
+  const loadError = current?.error;
   const missions = useLearningQuery(REVIEW.due, dueMissions);
-  // 백엔드 통계에는 개념의 실제 title이 들어 있습니다. 코드값을 이름으로 추측하지 않습니다.
   const concepts = useLearningQuery(STATISTICS_PATHS.concepts, conceptsDecoder);
   const start = useBackendAction();
 
-  useFocusEffect(useCallback(() => { setReloadCount(count => count + 1); }, []));
+  useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
   useEffect(() => {
     if (!token) return;
     const controller = new AbortController();
-    loadNotebookItems(token, controller.signal)
-      .then(found => {
-        if (!controller.signal.aborted) {
-          setLoadResult({ token, reloadCount, items: found, error: '' });
-        }
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) {
-          setLoadResult({
-            token, reloadCount, items: [],
-            error: cause instanceof Error ? cause.message : '복습 노트를 불러오지 못했어요.',
-          });
-        }
-      });
+    loadNotebookItems(token, controller.signal).then(
+      items => { if (!controller.signal.aborted) setLoadResult({ token, version, items }); },
+      error => { if (!controller.signal.aborted) setLoadResult({ token, version, items: [], error }); },
+    );
     return () => controller.abort();
-  }, [token, reloadCount]);
+  }, [token, version]);
 
   const conceptNames = useMemo(() => new Map((concepts.data?.items ?? []).map(c => [c.conceptId, c.title])), [concepts.data]);
-  const eligible = useMemo(() => items.filter(item => filter === 'ALL' || (filter === 'WRONG' ? item.wrongCount > 0 : item.bookmarked)), [items, filter]);
+  const eligible = items.filter(item =>
+    (!conceptFilter || conceptFilter === item.conceptId)
+    && (filter === 'ALL' || (filter === 'WRONG' ? item.wrongCount > 0 : item.bookmarked)));
+  // 북마크 해제 뒤 마지막 페이지가 사라져도 유효한 페이지에 머무릅니다.
   const pages = Math.max(1, Math.ceil(eligible.length / PAGE_SIZE));
-  // 마지막 페이지의 북마크를 해제해도 조회가 끝나면 남아 있는 마지막 페이지를 보여 줍니다.
   const page = Math.min(requestedPage, pages);
-  const shown = eligible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const wrongCount = items.filter(item => item.wrongCount > 0).length;
-  const bookmarkCount = items.filter(item => item.bookmarked).length;
-  const bothCount = items.filter(item => item.wrongCount > 0 && item.bookmarked).length;
-  const due = missions.data?.filter(m => m.status !== 'COMPLETED') ?? [];
-  const label = (item: ReviewItem) => item.conceptId ? conceptNames.get(item.conceptId) ?? '복습 문항' : '복습 문항';
-  const description = (item: ReviewItem) => [item.wrongCount > 0 ? `오답 ${item.wrongCount}회` : null, item.bookmarked ? '헷갈림' : null].filter(Boolean).join(' · ');
-  const refresh = () => setReloadCount(value => value + 1);
-
-  // 같은 시작 요청으로 유효한 응시를 재개하거나 서버가 복구한 새 응시 ID를 받습니다.
-  const openReview = async (missionId?: string) => {
-    if (start.busy) return;
-    const attempt = await start.run(REVIEW.start(missionId), reviewAttempt, 'POST');
-    if (attempt) {
-      router.push({ pathname: '/review', params: { attemptId: attempt.attemptId } });
-    } else {
-      // 복구 중 적격 문항이 사라지거나 다른 기기에서 임무를 완료했을 수 있습니다.
-      refresh();
-      missions.reload();
-    }
+  const due = missions.data?.filter(m => m.status === 'AVAILABLE' || m.status === 'IN_PROGRESS') ?? [];
+  const scheduled = missions.data?.filter(m => m.status === 'SCHEDULED') ?? [];
+  const nextMission = due.find(m => m.status === 'IN_PROGRESS') ?? due[0];
+  const selectedItem = selected ?? (openedFromLink ? items.find(item => item.questionId === initialItemId) : undefined);
+  const showList = (next: ReviewFilter, conceptId?: string) => {
+    setFilter(next); setConceptFilter(conceptId); setPage(1); setSection('list');
   };
 
-  if (selected) return <ItemPreview
-    item={selected} conceptTitle={label(selected)} onBack={() => setSelected(null)}
-    onSaved={bookmarked => { setSelected({ ...selected, bookmarked }); refresh(); }}
-    onStartRecommended={items.length > 0 ? () => void openReview() : undefined} busy={start.busy} error={start.error}
-  />;
+  const openReview = async (missionId?: string) => {
+    const attempt = await start.run(REVIEW.start(missionId), reviewAttempt, 'POST');
+    if (attempt) router.push({ pathname: '/review', params: { attemptId: attempt.attemptId } });
+    else { refresh(); missions.reload(); }
+  };
 
-  return <Screen title="복습 노트" tabs back>
-    <ReviewHero
-      title={loading ? '복습 노트를 불러오고 있어요' : loadError ? '복습 정보를 확인해 주세요' : items.length > 0 ? '오답도, 헷갈린 문제도 다시 봐요' : '아직 모아 둔 복습 문항이 없어요'}
-      description={items.length > 0
-        ? `오답 ${wrongCount}문제 · 헷갈림 ${bookmarkCount}문제${bothCount > 0 ? ` · 겹치는 ${bothCount}문제` : ''}\n합쳐서 총 ${items.length}문제`
-        : '퀴즈를 풀고 오답이나 헷갈리는 문제를 표시하면 이곳에 모여요.'}
-    />
-    {loading ? <View style={s.loading}><ActivityIndicator color={COLORS.primary} /><Body muted>복습 문항을 불러오는 중이에요.</Body></View> : null}
-    {!!loadError && <><Notice tone="error">{loadError}</Notice><LerenButton title="복습 문항 다시 불러오기" variant="secondary" onPress={refresh} /></>}
-    {!loading && !loadError && items.length === 0 ? <>
-      <ReviewPanel tone="muted"><ReviewPanelTitle>새로운 개념을 만나볼까요?</ReviewPanelTitle><ReviewPanelBody>탐험 지도에서 학습을 시작해 보세요.</ReviewPanelBody></ReviewPanel>
-      <LerenButton title="탐험 지도 보기" onPress={() => router.push('/explore')} />
-      <LinkRow title="완료한 학습 다시 보기" subtitle="학습 달력" onPress={() => router.push('/calendar')} />
-    </> : null}
-    {!loading && !loadError && items.length > 0 ? <>
-      <ReviewTabs selected={filter} onChange={value => { setFilter(value); setPage(1); }} />
-      {filter !== 'ALL' && <Body muted>{filter === 'WRONG' ? '틀린 문제들을 다시 정리해요.' : '헷갈림으로 직접 체크한 문제들이에요.'}</Body>}
-      {eligible.length ? <View style={s.list}>
-        {shown.map((item, index) => <ReviewRow key={item.questionId}
-          title={item.title}
-          description={[conceptNames.get(item.conceptId ?? ''), description(item)].filter(Boolean).join(' · ')}
-          last={index === shown.length - 1}
-          onPress={() => setSelected(item)} />)}
-      </View> : <ReviewPanel tone="muted">
-        <ReviewPanelTitle>{filter === 'WRONG' ? '현재 오답 문항이 없어요' : '현재 헷갈림 문항이 없어요'}</ReviewPanelTitle>
-        <ReviewPanelBody>다른 필터를 선택하면 저장된 복습 문제를 볼 수 있어요.</ReviewPanelBody>
-      </ReviewPanel>}
+  if (selectedItem) return <ReviewItemScreen key={selectedItem.questionId} item={selectedItem}
+    initialReserve={openedFromLink && initialReserve}
+    conceptTitle={conceptNames.get(selectedItem.conceptId ?? '')}
+    onBack={() => { setSelected(null); setOpenedFromLink(false); }}
+    onSaved={bookmarked => { setSelected({ ...selectedItem, bookmarked }); refresh(); }}
+    onRecommended={() => void openReview()} recommendedBusy={start.busy} recommendedError={start.error} />;
+
+  if (section === 'concepts') {
+    // 실제 학습 기록에서 틀린 적이 있는 개념을 우선 보여줍니다.
+    const needsReview = (concepts.data?.items ?? []).filter(row => row.attempts > row.correct)
+      .sort((a, b) => a.accuracy - b.accuracy || b.attempts - a.attempts);
+    return <Screen title="다시 볼 개념" tabs onBack={() => setSection('home')}>
+      <Heading>한 번 더 보면 좋을 개념</Heading>
+      {concepts.status !== 'success' && <ApiStatus resource={concepts} label="개념별 학습 기록" />}
+      {concepts.status === 'success' && (needsReview.length ? needsReview.map(row =>
+        <ReviewRow key={row.conceptId} title={row.title} description={`최근 학습에서 ${row.attempts}문제 중 ${row.correct}문제를 맞혔어요.`}
+          icon="BookOpen" onPress={() => showList('WRONG', row.conceptId)} />)
+        : <ReviewPanel tone="soft"><ReviewPanelTitle>다시 볼 개념이 아직 없어요</ReviewPanelTitle>
+          <ReviewPanelBody>학습을 더 진행하면 다시 볼 개념을 확인할 수 있어요.</ReviewPanelBody></ReviewPanel>)}
+      <LinkRow title="개념별 학습 통계" onPress={() => router.push({ pathname: '/statistics', params: { tab: 'concepts' } })} />
+    </Screen>;
+  }
+
+  const list = section === 'list';
+  return <Screen title={list ? '내가 모은 문제' : '복습 노트'} tabs back={list} onBack={list ? () => { setOpenedFromLink(false); setSection('home'); } : undefined}>
+    {!token && <>
+      <Notice>로그인 후 복습 노트를 확인해 주세요.</Notice>
+      <LerenButton title="로그인하기" onPress={() => router.push('/login')} />
+    </>}
+    {loading && <View accessibilityLiveRegion="polite" style={s.loading}><ActivityIndicator color={COLORS.primary} /><Body muted>복습 기록을 불러오고 있어요.</Body></View>}
+    {!!loadError && <>
+      <ReviewPanel tone="error"><ReviewPanelTitle>복습 기록을 못 불러왔어요</ReviewPanelTitle>
+        <ReviewPanelBody>{loadError instanceof Error ? loadError.message : '잠시 후 다시 시도해 주세요.'}</ReviewPanelBody></ReviewPanel>
+      <LerenButton title={loadError instanceof BackendError && loadError.status === 401 ? '로그인하기' : '다시 시도'}
+        onPress={() => loadError instanceof BackendError && loadError.status === 401 ? router.push('/login') : refresh()} />
+    </>}
+    {!!token && !loading && !loadError && (list ? <>
+      {openedFromLink && !selectedItem && <Notice>복습 노트에서 이 문항을 찾을 수 없어요.</Notice>}
+      {conceptFilter && <LinkRow title={conceptNames.get(conceptFilter) ?? '선택한 개념'} subtitle="모든 개념 보기" onPress={() => showList(filter)} />}
+      <ReviewTabs selected={filter} onChange={value => showList(value, conceptFilter)} />
+      <Body muted>문제 {eligible.length}개</Body>
+      {eligible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(item =>
+        <ReviewRow key={item.questionId} title={item.title} description={conceptNames.get(item.conceptId ?? '') ?? '복습 문항'}
+          badge={item.wrongCount > 0 ? { text: `오답 ${item.wrongCount}회`, wrong: true } : { text: '저장됨' }}
+          onPress={() => { setOpenedFromLink(false); setSelected(item); }} />)}
+      {!eligible.length && <ReviewPanel tone="muted"><ReviewPanelTitle>이 목록에 모인 문제가 없어요</ReviewPanelTitle>
+        <ReviewPanelBody>다른 필터에서 복습할 문제를 찾아보세요.</ReviewPanelBody></ReviewPanel>}
       {pages > 1 && <View style={s.pagination}>
         <LerenButton title="‹ 이전" variant="secondary" style={s.pageButton} disabled={page <= 1} onPress={() => setPage(page - 1)} />
         <Text style={s.pageCount}>{page} / {pages}</Text>
         <LerenButton title="다음 ›" variant="secondary" style={s.pageButton} disabled={page >= pages} onPress={() => setPage(page + 1)} />
       </View>}
-      <LerenButton title="추천 문제 복습 시작" onPress={() => void openReview()} disabled={start.busy} loading={start.busy} />
-      <LinkRow title="개념별 학습 통계" subtitle="강점과 취약 개념 보기" onPress={() => router.push({ pathname: '/statistics', params: { tab: 'concepts' } })} />
-    </> : null}
-    {due.length > 0 && <View style={{ gap: 8 }}>
-      <Heading>예정된 복습 임무</Heading>
-      {due.map(m => <LerenButton key={m.missionId}
-        title={`${m.dueDate} · ${m.count}문제 ${m.status === 'IN_PROGRESS' ? '이어풀기' : '복습하기'}`}
-        variant="secondary" disabled={start.busy} onPress={() => void openReview(m.missionId)} />)}
-    </View>}
-    {missions.status === 'error' && <ApiStatus resource={missions} label="예정된 복습 임무" />}
-    {!!start.error && <Notice tone="error">{start.error}</Notice>}
+    </> : <>
+      {items.length || nextMission ? <>
+        <ReviewHero label={nextMission?.status === 'IN_PROGRESS' ? '진행 중' : '오늘의 복습'}
+          title={nextMission ? '예정된 복습을 시작해요' : '모아 둔 문제를 복습해요'}
+          description={nextMission ? `복습 임무에서 ${nextMission.count}문제를 확인해요.` : '틀렸거나 저장한 문제로 가볍게 시작해요.'}>
+          <LerenButton title={nextMission?.status === 'IN_PROGRESS' ? '이어서 풀기' : nextMission ? '오늘 복습 시작' : '추천 복습 시작'}
+            loading={start.busy} onPress={() => void openReview(nextMission?.missionId)} />
+        </ReviewHero>
+        <Heading>내가 모은 문제</Heading>
+        <ReviewRow title="오답 모아 보기" description="틀렸던 문제를 한곳에서" icon="BookOpenCheck" onPress={() => showList('WRONG')} />
+        <ReviewRow title="저장한 문제 보기" description="다시 보고 싶어 저장한 문항" icon="BookOpen" onPress={() => showList('BOOKMARK')} />
+        <LinkRow title="복습하면 좋을 개념 보기" onPress={() => setSection('concepts')} />
+      </> : <>
+        <ReviewHero label="내가 모은 문제" title="아직 모은 문제가 없어요" description="틀렸거나 저장한 문제가 이곳에 모여요." />
+        <LerenButton title="학습하러 가기" onPress={() => router.push('/explore')} />
+        <LinkRow title="완료한 학습 다시 보기" onPress={() => router.push('/calendar')} />
+      </>}
+      {due.length > 1 && <><Heading>다른 복습 임무</Heading>{due.filter(m => m !== nextMission).map(m => <ReviewRow key={m.missionId}
+        title={`${m.count}문제 ${m.status === 'IN_PROGRESS' ? '이어 풀기' : '복습하기'}`} description={m.dueDate} icon="Clock"
+        onPress={() => void openReview(m.missionId)} />)}</>}
+      {scheduled.length > 0 && <ReviewPanel tone="muted"><ReviewPanelTitle>예정된 복습 임무</ReviewPanelTitle>
+        {scheduled.map(m => <ReviewPanelBody key={m.missionId}>{m.dueDate} · {m.count}문제</ReviewPanelBody>)}</ReviewPanel>}
+      {missions.status === 'error' && <ApiStatus resource={missions} label="예정된 복습 임무" />}
+      {!!start.error && <Notice tone="error">{start.error}</Notice>}
+    </>)}
   </Screen>;
 }
 
 const s = StyleSheet.create({
-  list: { borderWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.surface, borderRadius: 13, overflow: 'hidden' },
-  loading: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 },
-  previewChoice: { ...TYPOGRAPHY.body, fontSize: 15, lineHeight: 23, padding: 10, borderWidth: 1, borderRadius: 9, borderColor: COLORS.line, color: COLORS.ink },
-  pagination: { flexDirection: 'row', alignItems: 'center', gap: 12, justifyContent: 'space-between' },
+  loading: { paddingVertical: 22, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  pagination: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   pageButton: { flex: 1, width: undefined },
   pageCount: { ...TYPOGRAPHY.label, color: COLORS.ink },
 });
