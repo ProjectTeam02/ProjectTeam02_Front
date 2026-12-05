@@ -29,7 +29,8 @@
       "expo-font",
       "expo-splash-screen",
       "expo-web-browser",
-      "./plugins/withAndroidShortObjectPaths"
+      "./plugins/withAndroidShortObjectPaths",
+      "expo-secure-store"
     ],
     "scheme": "leren",
     "extra": {
