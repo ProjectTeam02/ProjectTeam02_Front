@@ -6,7 +6,7 @@ export type StageTheme = {
   description: string;
   accent: string;
   surface: string;
-  artwork: ImageSourcePropType;
+  artwork: number; // 지도와 전투에서 재사용하는 Metro 정적 이미지 ID입니다.
   icon: ImageSourcePropType;
   bossTitle?: string;
 };

@@ -70,7 +70,7 @@ function Notebook({ initialFilter }: { initialFilter: ReviewFilter }) {
   const { session } = useAuth();
   const token = session?.accessToken;
   const [filter, setFilter] = useState<ReviewFilter>(initialFilter);
-  const [page, setPage] = useState(1);
+  const [requestedPage, setPage] = useState(1);
   const [selected, setSelected] = useState<ReviewItem | null>(null);
   const [loadResult, setLoadResult] = useState<{
     token: string;
@@ -116,8 +116,10 @@ function Notebook({ initialFilter }: { initialFilter: ReviewFilter }) {
 
   const conceptNames = useMemo(() => new Map((concepts.data?.items ?? []).map(c => [c.conceptId, c.title])), [concepts.data]);
   const eligible = useMemo(() => items.filter(item => filter === 'ALL' || (filter === 'WRONG' ? item.wrongCount > 0 : item.bookmarked)), [items, filter]);
-  const shown = eligible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const pages = Math.max(1, Math.ceil(eligible.length / PAGE_SIZE));
+  // 마지막 페이지의 북마크를 해제해도 조회가 끝나면 남아 있는 마지막 페이지를 보여 줍니다.
+  const page = Math.min(requestedPage, pages);
+  const shown = eligible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const wrongCount = items.filter(item => item.wrongCount > 0).length;
   const bookmarkCount = items.filter(item => item.bookmarked).length;
   const bothCount = items.filter(item => item.wrongCount > 0 && item.bookmarked).length;
@@ -173,9 +175,9 @@ function Notebook({ initialFilter }: { initialFilter: ReviewFilter }) {
         <ReviewPanelBody>다른 필터를 선택하면 저장된 복습 문제를 볼 수 있어요.</ReviewPanelBody>
       </ReviewPanel>}
       {pages > 1 && <View style={s.pagination}>
-        <LerenButton title="‹ 이전" variant="secondary" style={s.pageButton} disabled={page <= 1} onPress={() => setPage(p => p - 1)} />
+        <LerenButton title="‹ 이전" variant="secondary" style={s.pageButton} disabled={page <= 1} onPress={() => setPage(page - 1)} />
         <Text style={s.pageCount}>{page} / {pages}</Text>
-        <LerenButton title="다음 ›" variant="secondary" style={s.pageButton} disabled={page >= pages} onPress={() => setPage(p => p + 1)} />
+        <LerenButton title="다음 ›" variant="secondary" style={s.pageButton} disabled={page >= pages} onPress={() => setPage(page + 1)} />
       </View>}
       <LerenButton title="추천 문제 복습 시작" onPress={() => void openReview()} disabled={start.busy} loading={start.busy} />
       <LinkRow title="개념별 학습 통계" subtitle="강점과 취약 개념 보기" onPress={() => router.push({ pathname: '/statistics', params: { tab: 'concepts' } })} />
