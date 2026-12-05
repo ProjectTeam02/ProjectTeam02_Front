@@ -19,6 +19,10 @@ export const REVIEW = {
     : `/api/v1/reviews/missions/${id(missionId)}/attempts`,
   attempt: (attemptId: string) => `/api/v1/review-attempts/${id(attemptId)}`,
   answers: (attemptId: string) => `/api/v1/review-attempts/${id(attemptId)}/answers`,
+  original: (questionId: string) => `/api/v1/reviews/items/${id(questionId)}/attempts`,
+  reserve: (questionId: string) => `/api/v1/reviews/items/${id(questionId)}/reserve`,
+  reserveStart: (questionId: string) => `${REVIEW.reserve(questionId)}/attempts`,
+  generation: (questionId: string) => `${REVIEW.reserve(questionId)}/generation`,
   bookmark: (questionId: string) => `/api/v1/questions/${id(questionId)}/bookmark`,
 };
 
@@ -39,6 +43,7 @@ function reviewItem(value: unknown) {
   const d = object(value);
   return {
     ...reviewQuestion(d.question),
+    originalQuestionId: optionalId(d.originalQuestionId),
     conceptCode: str(d.conceptCode),
     sourceStageId: optionalId(d.sourceStageId),
     firstReason: str(d.firstReason),
@@ -71,6 +76,7 @@ export function reviewAttempt(value: unknown) {
   return {
     attemptId: id(d.reviewAttemptId),
     status: str(d.status),
+    reviewType: nullableStr(d.reviewType ?? null),
     count: num(d.questionCount),
     submitted: num(d.submittedCount),
     correct: num(d.correctCount),
@@ -89,6 +95,52 @@ export function reviewAttempt(value: unknown) {
   };
 }
 export type ReviewAttempt = ReturnType<typeof reviewAttempt>;
+
+// 추가 복습은 백엔드가 저장한 승인 상태와 개념별 진행률만 표시합니다.
+const RESERVE_STATES = ['EMPTY', 'AVAILABLE', 'EXHAUSTED', 'UNAVAILABLE'] as const;
+const GENERATION_STATES = ['ACCEPTED', 'GENERATING', 'PENDING_REVIEW', 'READY', 'FAILED'] as const;
+function enumValue<T extends string>(value: unknown, allowed: readonly T[]): T {
+  const match = allowed.find(item => item === value);
+  if (!match) throw new BackendError('복습 API에서 알 수 없는 상태를 받았어요.', 0, 'INVALID_RESPONSE');
+  return match;
+}
+
+function count(value: unknown): number {
+  const result = num(value);
+  if (!Number.isSafeInteger(result) || result < 0) {
+    throw new BackendError('복습 문제 수를 확인할 수 없어요.', 0, 'INVALID_RESPONSE');
+  }
+  return result;
+}
+
+export function reserveOverview(value: unknown) {
+  const data = object(value);
+  const state = enumValue(data.state, RESERVE_STATES);
+  const prepared = count(data.preparedCount);
+  const completed = count(data.completedCount);
+  const percent = count(data.progressPercent);
+  if (completed > prepared || percent > 100) {
+    throw new BackendError('유사 문항의 진행률을 확인할 수 없어요.', 0, 'INVALID_RESPONSE');
+  }
+  return {
+    state, prepared, completed, percent, isComplete: bool(data.isComplete), conceptId: id(data.conceptId),
+    attemptId: optionalId(data.reviewAttemptId),
+    nextQuestion: data.nextQuestion === null ? null : reviewQuestion(data.nextQuestion),
+  };
+}
+
+export function generationStatus(value: unknown) {
+  const data = object(value);
+  if (data.job === null) return null;
+  const job = object(data.job);
+  return {
+    requestId: id(job.requestId), conceptId: id(job.conceptId),
+    status: enumValue(job.status, GENERATION_STATES), questionCount: count(job.questionCount),
+    failureCode: nullableStr(job.failureCode),
+  };
+}
+
+export type ReviewGeneration = NonNullable<ReturnType<typeof generationStatus>>;
 
 export const bookmarkResult = (v: unknown) => ({ bookmarked: bool(object(v).bookmarked) });
 

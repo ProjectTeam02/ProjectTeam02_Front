@@ -5,7 +5,7 @@ import { backendRequest, memberDecoder } from '../src/services/backend.ts';
 import { topicsDecoder, stagesDecoder, stageDetailDecoder, conceptDecoder, questionDecoder, attemptDecoder, resultDecoder, submissionDecoder,
   LEARNING_PATHS, fetchTopics, startAttempt, fetchAttempt, fetchResult, submitLearningAnswer, submissionKey,
   quizStartRequest, growthDecoder, rewardHistoryDecoder, resultRewardsDecoder, abandonedAttemptDecoder } from '../src/services/learningApi.ts';
-import { REVIEW, bookmarkResult, reviewAttempt, reviewPage } from '../src/services/reviewApi.ts';
+import { REVIEW, bookmarkResult, generationStatus, reserveOverview, reviewAttempt, reviewPage } from '../src/services/reviewApi.ts';
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const topic = { topicId: uuid(1), topicCode: 'INFLATION', topicNo: 1, title: '인플레이션', description: null };
 const stage = { stageId: uuid(2), topicId: uuid(1), stageCode: '1-1', stageNo: 1, stageType: 'NORMAL', title: '물가', description: null, progressStatus: 'NOT_STARTED', isUnlocked: true };
@@ -173,4 +173,57 @@ test('헤더가 깨진 키와 미인증 요청은 서버로 보내지 않는다'
 test('이메일이 없는 정상 소셜 회원도 성장·코인 조회를 실패시키지 않는다', () => {
   const profile=memberDecoder({userId:uuid(50),nickname:'사용자',email:null,level:1,totalExp:0,economyLevel:1,economyExp:0,coinBalance:0,completedStageCount:0,characterClass:null,equippedCostumes:[]});
   assert.equal(profile.email,null); assert.equal(profile.coinBalance,0);
+});
+
+test('선택 복습은 최신 미리보기와 다른 실제 오답 버전으로 시작한다', async t => {
+  const originalId = uuid(40);
+  const [item] = reviewPage({ total: 1, size: 10, page: 1, items: [{
+    originalQuestionId: originalId,
+    conceptCode: 'C01', sourceStageId: stage.stageId, firstReason: 'WRONG', isBookmarked: false, wrongCount: 1,
+    question: { questionId: question.id, question: question.title, conceptId: null,
+      choices: question.choices.map(choice => ({ choiceId: choice.id, content: choice.content })) },
+  }] }).items;
+  assert.notEqual(item.questionId, item.originalQuestionId);
+  const fake = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    success: true, data: { reviewAttemptId: uuid(41), status: 'IN_PROGRESS', reviewType: 'SINGLE',
+      questionCount: 1, submittedCount: 0, correctCount: 0, answers: [] },
+  }, { status: 201 }));
+  assert.equal((await backendRequest('test', REVIEW.original(item.originalQuestionId), reviewAttempt, { method: 'POST' })).reviewType, 'SINGLE');
+  const [url, options] = fake.mock.calls[0].arguments;
+  assert.equal(new URL(url).pathname, `/api/v1/reviews/items/${originalId}/attempts`);
+  assert.equal(options.body, undefined);
+});
+
+test('예비 문항은 최초 미보유·소진·철회와 서버에 저장된 응시를 구분한다', () => {
+  const base = { conceptId: uuid(42), preparedCount: 0, completedCount: 0, progressPercent: 0, isComplete: false,
+    state: 'EMPTY', reviewAttemptId: null, nextQuestion: null };
+  assert.equal(reserveOverview(base).state, 'EMPTY');
+  assert.equal(reserveOverview({ ...base, state: 'UNAVAILABLE' }).state, 'UNAVAILABLE');
+  const exhausted = reserveOverview({ ...base, preparedCount: 2, completedCount: 2, progressPercent: 100, isComplete: true, state: 'EXHAUSTED' });
+  assert.deepEqual([exhausted.state, exhausted.completed, exhausted.prepared], ['EXHAUSTED', 2, 2]);
+  const resumed = reserveOverview({ ...base, state: 'AVAILABLE', preparedCount: 2, completedCount: 1, progressPercent: 50,
+    reviewAttemptId: uuid(43), nextQuestion: { questionId: question.id, conceptId: base.conceptId, question: question.title,
+      choices: question.choices.map(choice => ({ choiceId: choice.id, content: choice.content })) } });
+  assert.equal(resumed.attemptId, uuid(43));
+  assert.equal(resumed.nextQuestion.questionId, question.id);
+  assert.throws(() => reserveOverview({ ...base, completedCount: 1 }));
+  assert.throws(() => reserveOverview({ ...base, state: 'UNKNOWN' }));
+});
+
+test('서버 예비 문항과 생성 요청은 각각 승인된 계약과 중복 방지 헤더를 사용한다', async t => {
+  const originalId = uuid(44);
+  const job = { requestId: uuid(45), conceptId: uuid(42), status: 'ACCEPTED', questionCount: 0, failureCode: null };
+  const fake = t.mock.method(globalThis, 'fetch', async () => Response.json({ success: true, data: { job } }, { status: 202 }));
+  const status = await backendRequest('test', REVIEW.generation(originalId), generationStatus, { method: 'POST', idempotencyKey: uuid(46) });
+  assert.equal(status.status, 'ACCEPTED');
+  const [url, request] = fake.mock.calls[0].arguments;
+  assert.equal(new URL(url).pathname, `/api/v1/reviews/items/${originalId}/reserve/generation`);
+  assert.equal(request.headers['Idempotency-Key'], uuid(46));
+  assert.equal(request.body, undefined);
+  assert.equal(REVIEW.reserveStart(originalId), `/api/v1/reviews/items/${originalId}/reserve/attempts`);
+  assert.equal(generationStatus({ job: null }), null);
+  for (const status of ['GENERATING', 'PENDING_REVIEW', 'READY', 'FAILED']) {
+    assert.equal(generationStatus({ job: { ...job, status } }).status, status);
+  }
+  assert.throws(() => generationStatus({ job: { ...job, status: 'APPROVED_WITHOUT_REVIEW' } }));
 });
