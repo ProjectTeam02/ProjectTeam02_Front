@@ -4,40 +4,36 @@ import type { ImageSourcePropType } from 'react-native';
 
 export type BasicCostumeJob = 'warrior' | 'mage' | 'archer';
 
-export const COSTUME_IMAGES = {
-  blueDawn: require('../../assets/costumes/blue_dawn_robe.png'),
-  starlight: require('../../assets/costumes/starlight_robe.png'),
-  guardian: require('../../assets/costumes/golden_guardian.png'),
-
-  // 기본 의상 이미지: 현재는 직업별 캐릭터 이미지 사용
-  basicWarrior: require('../../assets/characters/leren_warrior.png'),
-  basicMage: require('../../assets/characters/leren_mage.png'),
-  basicArcher: require('../../assets/characters/leren_archer.png'),
-};
-
-const BASIC_NAMES: Record<BasicCostumeJob, string> = {
-  warrior: '검사',
-  mage: '마법사',
-  archer: '궁수',
-};
-
 const BASIC_IMAGES: Record<BasicCostumeJob, ImageSourcePropType> = {
-  warrior: COSTUME_IMAGES.basicWarrior,
-  mage: COSTUME_IMAGES.basicMage,
-  archer: COSTUME_IMAGES.basicArcher,
+  warrior: require('../../assets/characters/leren_warrior.png'),
+  mage: require('../../assets/characters/leren_mage.png'),
+  archer: require('../../assets/characters/leren_archer.png'),
 };
 
-const IMAGE_BY_CODE: Record<string, ImageSourcePropType> = {
-  BLUE_DAWN_ROBE: COSTUME_IMAGES.blueDawn,
-  STARLIGHT_ROBE: COSTUME_IMAGES.starlight,
-  GOLDEN_GUARDIAN: COSTUME_IMAGES.guardian,
-};
+interface CostumeStyle {
+  code: string;
+  name: string;
+  image: ImageSourcePropType;
+  base: string;
+  shade: string;
+  accent: string;
+}
 
-const IMAGE_BY_NAME: Record<string, ImageSourcePropType> = {
-  '푸른 새벽 로브': COSTUME_IMAGES.blueDawn,
-  '별빛 로브': COSTUME_IMAGES.starlight,
-  '황금 수호자': COSTUME_IMAGES.guardian,
-};
+const SHOP_COSTUMES: CostumeStyle[] = [
+  { code: 'BLUE_DAWN_ROBE', name: '푸른 새벽 로브', image: require('../../assets/costumes/blue_dawn_robe.png'), base: '#E8EEFC', shade: '#D3DFF9', accent: '#7BBEFF' },
+  { code: 'STARLIGHT_ROBE', name: '별빛 로브', image: require('../../assets/costumes/starlight_robe.png'), base: '#EFEEF9', shade: '#D9D7E9', accent: '#C8B2FF' },
+  { code: 'GOLDEN_GUARDIAN', name: '황금 수호자', image: require('../../assets/costumes/golden_guardian.png'), base: '#FFF3D7', shade: '#ECDDAE', accent: '#FFD570' },
+  { code: 'JADE_FOREST_TRACKER', name: '비취숲 추적자', image: require('../../assets/costumes/jade_forest_tracker.png'), base: '#E8F3ED', shade: '#C9E1D3', accent: '#70DFAD' },
+  { code: 'EMBER_SENTINEL', name: '잿불 파수꾼', image: require('../../assets/costumes/ember_sentinel.png'), base: '#FCEDDF', shade: '#EED1BE', accent: '#FF9365' },
+  { code: 'FROST_VANGUARD', name: '서리 선봉대', image: require('../../assets/costumes/frost_vanguard.png'), base: '#E5F3FB', shade: '#C8E1EE', accent: '#8AE4FF' },
+  { code: 'TWILIGHT_ORACLE', name: '황혼의 현자', image: require('../../assets/costumes/twilight_oracle.png'), base: '#F2EBFA', shade: '#E0D1F0', accent: '#CEACFF' },
+  { code: 'CRIMSON_HAWK', name: '붉은매 사냥꾼', image: require('../../assets/costumes/crimson_hawk.png'), base: '#FCEBEC', shade: '#EED0D1', accent: '#FF9974' },
+  { code: 'MOONLIT_RANGER', name: '달숲 길잡이', image: require('../../assets/costumes/moonlit_ranger.png'), base: '#ECECF9', shade: '#D6D5EF', accent: '#C7BBFF' },
+];
+
+export function getCostumeStyle(source?: ImageSourcePropType) {
+  return SHOP_COSTUMES.find(costume => costume.image === source);
+}
 
 export function getBasicCostumeJob(
   costumeCode: string,
@@ -48,7 +44,7 @@ export function getBasicCostumeJob(
   const normalizedName = name.trim();
 
   // 기존 상점의 특별 코스튬은 기본 의상으로 변경하지 않음
-  if (IMAGE_BY_CODE[code]) return undefined;
+  if (SHOP_COSTUMES.some(costume => costume.code === code)) return undefined;
 
   const basic =
     /BASIC|DEFAULT|STARTER|기본/.test(code) ||
@@ -72,23 +68,16 @@ export function getBasicCostumeJob(
   return currentJob;
 }
 
-export function getBasicCostumeName(job: BasicCostumeJob): string {
-  return BASIC_NAMES[job];
-}
-
 export const getCostumeImage = (
   costumeCode: string,
   name?: string
 ): ImageSourcePropType | undefined => {
-  // 직업별 기본 옷은 이름으로 우선 연결
-  const basicJob = getBasicCostumeJob(costumeCode, name ?? '');
+  const code = costumeCode.toUpperCase();
+  const normalizedName = name?.trim();
+  const costume = SHOP_COSTUMES.find(item => item.code === code)
+    ?? SHOP_COSTUMES.find(item => item.name === normalizedName);
+  if (costume) return costume.image;
 
-  if (basicJob) {
-    return BASIC_IMAGES[basicJob];
-  }
-
-  return (
-    IMAGE_BY_CODE[costumeCode.toUpperCase()] ??
-    (name ? IMAGE_BY_NAME[name] : undefined)
-  );
+  const basicJob = getBasicCostumeJob(code, normalizedName ?? '');
+  return basicJob ? BASIC_IMAGES[basicJob] : undefined;
 };

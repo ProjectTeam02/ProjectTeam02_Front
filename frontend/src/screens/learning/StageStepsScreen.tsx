@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Screen from '../../components/ui/Screen';
-import { Body, Empty, Heading, Notice } from '../../components/ui/Primitives';
+import { Body, Empty, Heading, Notice, Progress } from '../../components/ui/Primitives';
 import { ApiStatus } from '../../components/ui/ApiStatus';
 import LerenButton from '../../components/common/LerenButton';
 import RegionInfoDialog from '../../components/game/RegionInfoDialog';
@@ -25,6 +25,8 @@ function returnToMap() {
 }
 
 const stateText = { locked: '잠김', available: '도전 가능', inProgress: '이어서 학습', passed: '완료 · 다시 보기' } as const;
+const stateIcon = { locked: 'lock-closed-outline', available: 'play-outline', inProgress: 'play-outline', passed: 'checkmark' } as const;
+const economyLandmark = require('../../../assets/figma06/stage-region01.png');
 
 export default function StageStepsScreen() {
   const { topicId } = useLocalSearchParams<{ topicId?: string }>();
@@ -98,37 +100,48 @@ export default function StageStepsScreen() {
       onPress={() => pressStage(stage)} accessibilityLabel={`${stage.stageNo}단계 ${title}, ${stateText[state]}`}
       accessibilityHint={state === 'locked' ? '해금 조건 안내를 엽니다.' : undefined}
       style={[s.listCard, state === 'passed' && s.listPassed, (state === 'available' || state === 'inProgress') && s.listActive]}>
-      <Text style={s.listMeta}>{stage.stageNo}단계{stage.stageType === 'BOSS' ? ' · BOSS' : ''} · {stateText[state]}</Text>
-      <Text style={s.listTitle}>{title}</Text>
-      {!!stage.description && <Body muted>{stage.description}</Body>}
+      <View style={s.listIcon}><Ionicons name={stateIcon[state]} size={18} color={state === 'locked' ? COLORS.muted : COLORS.primary} /></View>
+      <View style={s.introText}>
+        <Text style={[s.listTitle, state === 'locked' && { color: COLORS.muted }]}>{stage.stageType === 'BOSS' ? 'BOSS' : `${topic?.topicNo}-${stage.stageNo}`} · {title}</Text>
+        <Text style={s.listMeta}>{stateText[state]}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={15} color={COLORS.muted} />
     </Pressable>;
   });
 
+  const headerIcon = !illustrated && topic && (topic.topicNo === 1 ? economyLandmark : theme?.icon);
   return <Screen title={illustrated ? '경제 대륙 지도' : topic?.title ?? '학습 단계'} illustratedStage={illustrated}
-    tabs onBack={illustrated ? returnToMap : undefined} footer={illustrated ? action : undefined}>
+    tabs back onBack={returnToMap} right={headerIcon ? <Image source={headerIcon} style={s.headerIcon} accessible={false} /> : undefined}
+    footer={illustrated ? action : undefined}>
     {(stages.status !== 'success' || !items.length) && <ApiStatus resource={stages} label="학습 단계" empty={items.length === 0} />}
     {topic && items.length > 0 && <>
       <View style={illustrated && s.illustratedBody}>
         <View style={[s.intro, illustrated && s.themeIntro]}>
-          <View style={[s.introRow, illustrated && s.themeIntroRow]}>
-            {theme && !illustrated && <Image source={theme.icon} style={s.icon} accessible={false} />}
+          <View style={[s.introRow, illustrated ? s.themeIntroRow : s.listIntro]}>
             <View style={s.introText}>
-              <Text accessibilityRole="header" style={[s.heading, illustrated && s.themeHeading]}>{theme?.title ?? '스테이지 진행도'}</Text>
+              <Text accessibilityRole="header" style={[s.heading, illustrated && s.themeHeading]}>{illustrated ? theme.title : `STAGE ${topic.topicNo} · ${topic.title}`}</Text>
               {illustrated ? <Text style={s.themeDescription}>지역 {String(topic.topicNo).padStart(2, '0')} · {topic.title}</Text>
                 : <Text style={s.description}>{theme?.description ?? topic.description}</Text>}
             </View>
-            <Text style={[s.badge, illustrated && { color: theme.accent, backgroundColor: theme.surface }]}>{done}/{items.length} 완료</Text>
+            {illustrated ? <Text style={[s.badge, { color: theme.accent, backgroundColor: theme.surface }]}>{done}/{items.length} 완료</Text>
+              : <View style={s.listIcon}><Ionicons name="map-outline" size={21} color={COLORS.primary} /></View>}
           </View>
-          <View style={s.segments}>{visibleStages.map(stage => {
+          {illustrated ? <View style={s.segments}>{visibleStages.map(stage => {
             const state = getStageState(stage);
             const color = illustrated && state !== 'locked' ? stageStatusColor(state, theme.accent) : undefined;
             return <View key={stage.stageId} style={s.segmentColumn}>
               {illustrated && <Text style={[s.segmentLabel, color && { color: COLORS.surface, backgroundColor: color }]}>
                 {stage.stageType === 'BOSS' ? 'BOSS' : stage.stageNo}
               </Text>}
-              <View style={[s.segment, color && { backgroundColor: color }, !illustrated && state === 'passed' && { backgroundColor: COLORS.success }]} />
+              <View style={[s.segment, color && { backgroundColor: color }]} />
             </View>;
-          })}</View>
+          })}</View> : <>
+            <View style={s.listProgress}>
+              <Text style={s.listTitle}>지역 진행도</Text>
+              <Text style={s.nextLabel}>{done} / {items.length} 단계 완료</Text>
+            </View>
+            <Progress value={done / items.length} />
+          </>}
         </View>
         {illustrated && <StageRegionMap topicNo={topic.topicNo} theme={theme} stages={visibleStages}
           playerStageId={player?.stageId} playerImage={playerImage} playerName={playerName ? `내 캐릭터 · ${playerName}` : undefined}
@@ -144,9 +157,8 @@ export default function StageStepsScreen() {
         </Pressable>
       </View>}
       {cards}
-      {next ? <View style={[s.next, illustrated && s.themeNotice]}>
-        {!illustrated && <Text style={s.nextLabel}>다음 학습</Text>}
-        <Text style={s.nextTitle}>{illustrated ? `${nextLabel} · ${nextTitle}` : nextTitle}</Text>
+      {next ? illustrated && <View style={s.themeNotice}>
+        <Text style={s.nextTitle}>{nextLabel} · {nextTitle}</Text>
       </View> : regionComplete ? (
         <View style={[s.next, illustrated && s.themeNotice]}>
           <Heading>{illustrated ? '지역 탐험 완료' : '스테이지 완료!'}</Heading>
@@ -175,7 +187,10 @@ const s = StyleSheet.create({
   themeIntro: { gap: 5 },
   introRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   themeIntroRow: { alignItems: 'flex-start' },
-  icon: { width: 51, height: 51, borderRadius: 12 },
+  headerIcon: { width: 32, height: 32, borderRadius: 8, backgroundColor: COLORS.soft },
+  listIntro: { backgroundColor: COLORS.soft, padding: 16, borderRadius: 16, minHeight: 88 },
+  listProgress: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  listIcon: { minWidth: 33, minHeight: 33, borderRadius: 10, backgroundColor: COLORS.surface, justifyContent: 'center', alignItems: 'center' },
   introText: { flex: 1, minWidth: 0 },
   heading: { ...TYPOGRAPHY.heading, color: COLORS.ink },
   themeHeading: { ...TYPOGRAPHY.title, fontSize: 28, lineHeight: 34, color: COLORS.ink },
@@ -196,9 +211,9 @@ const s = StyleSheet.create({
   themeNotice: { minHeight: 54, marginHorizontal: 4, paddingVertical: 8, justifyContent: 'center' },
   nextLabel: { ...TYPOGRAPHY.label, fontSize: 12, lineHeight: 17, color: COLORS.primary },
   nextTitle: { ...TYPOGRAPHY.heading, fontSize: 17, lineHeight: 24, color: COLORS.ink },
-  listCard: { borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 12, backgroundColor: COLORS.surface, gap: 4 },
-  listPassed: { backgroundColor: COLORS.successBg },
-  listActive: { borderColor: COLORS.primary, backgroundColor: COLORS.soft },
-  listMeta: { ...TYPOGRAPHY.small, color: COLORS.muted },
+  listCard: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 14, backgroundColor: '#F3F6FA', gap: 10 },
+  listPassed: { backgroundColor: COLORS.surface },
+  listActive: { borderColor: COLORS.soft, backgroundColor: COLORS.soft },
+  listMeta: { ...TYPOGRAPHY.micro, color: COLORS.muted },
   listTitle: { ...TYPOGRAPHY.label, color: COLORS.ink },
 });

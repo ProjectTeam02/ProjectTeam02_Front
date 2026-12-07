@@ -2,7 +2,7 @@
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Screen from '../../components/ui/Screen';
-import { Body, Heading, Progress, Row } from '../../components/ui/Primitives';
+import { Body, Heading } from '../../components/ui/Primitives';
 import { ApiStatus } from '../../components/ui/ApiStatus';
 import LerenButton from '../../components/common/LerenButton';
 import LerenCharacter from '../../components/common/LerenCharacter';
@@ -52,15 +52,20 @@ function SummaryRow({ items }: { items: { value: string; label: string }[] }) {
   </View>;
 }
 
-function FeaturedCard({ eyebrow, title, description, progress, progressLabel, action, onPress }: {
-  eyebrow: string; title: string; description?: string; progress?: number; progressLabel?: string; action: string; onPress: () => void;
+function FeaturedCard({ eyebrow, title, description, stages, action, onPress }: {
+  eyebrow: string; title: string; description?: string; stages?: { complete: number; total: number }; action: string; onPress: () => void;
 }) {
-  return <View style={{ backgroundColor: '#E9EFFF', borderRadius: 12, padding: 14, gap: 9 }}>
+  return <View style={{ backgroundColor: COLORS.soft, borderRadius: 14, padding: 16, gap: 8 }}>
     <Text style={{ ...TYPOGRAPHY.micro, color: COLORS.primary, fontWeight: '700' }}>{eyebrow}</Text>
-    <Text style={{ ...TYPOGRAPHY.heading, color: COLORS.ink }}>{title}</Text>
+    <Text style={{ ...TYPOGRAPHY.title, color: COLORS.ink }}>{title}</Text>
     {!!description && <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>{description}</Text>}
-    {!!progressLabel && <Text style={{ ...TYPOGRAPHY.micro, color: COLORS.muted }}>{progressLabel}</Text>}
-    {progress !== undefined && <Progress value={progress} />}
+    {stages && <>
+      <Text style={{ ...TYPOGRAPHY.micro, color: COLORS.muted }}>지역 진도 {stages.complete} / {stages.total}단계</Text>
+      <View accessible={false} style={{ flexDirection: 'row', gap: 4 }}>
+        {Array.from({ length: stages.total }, (_, index) =>
+          <View key={index} style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: index < stages.complete ? COLORS.primary : '#CAD4E8' }} />)}
+      </View>
+    </>}
     <LerenButton title={action} onPress={onPress} />
   </View>;
 }
@@ -105,18 +110,15 @@ export default function HomeScreen() {
 
   const nextTitle = resume?.title ?? next?.title ?? '경제 대륙 지도';
   const topicTitle = stages.data?.topic.title ?? '경제 기초';
-  const stageProgress = items.length > 0 ? done / items.length : undefined;
-  const stageLabel = items.length > 0 ? `지역 진도 ${done} / ${items.length}단계` : undefined;
+  const stageProgress = items.length > 0 ? { complete: done, total: items.length } : undefined;
+  const headerPortrait = portrait && <View style={{ borderRadius: 8, backgroundColor: COLORS.soft, padding: 2 }}>
+    <LerenCharacter source={portrait} size={28} accessibilityLabel={p?.characterClass?.name} />
+  </View>;
 
-  return <Screen title="홈" back={false} tabs>
+  return <Screen title="홈" back={false} tabs right={headerPortrait}>
     {p && <View style={{ gap: 3 }}>
-      <Row>
-        {portrait && <LerenCharacter source={portrait} size={46} />}
-        <View style={{ flex: 1, gap: 3 }}>
           <Heading>{view === 'first' ? `반가워요, ${p.nickname}님` : view === 'resume' ? '이어서 학습해요' : view === 'completed' ? '오늘 목표 달성!' : view === 'review' ? '오늘의 복습' : `${p.nickname}님의 학습 홈`}</Heading>
           <Body muted>{view === 'first' ? '첫 번째 탐험을 시작해 보세요.' : view === 'resume' ? '마지막으로 공부한 위치부터 이어가요.' : view === 'completed' ? '오늘의 학습을 마쳤어요.' : view === 'review' ? '오답과 헷갈린 개념을 다시 확인해요.' : `${p.characterClass?.name ?? '모험가'} Lv.${p.level ?? '—'} · 경제 Lv.${p.economyLevel ?? '—'}`}</Body>
-        </View>
-      </Row>
     </View>}
 
     {view === 'first' && <>
@@ -145,7 +147,7 @@ export default function HomeScreen() {
     </>}
 
     {view === 'resume' && <>
-      <FeaturedCard eyebrow={`${topicTitle} · 진행 중인 학습`} title={nextTitle} description={resume && !resume.boss ? `마지막으로 본 ${resume.position}쪽` : '마지막으로 공부한 곳부터 이어가요.'} progress={stageProgress} progressLabel={stageLabel} action={resume?.boss ? '보스 전투 이어가기' : '학습 이어보기'} onPress={openNext} />
+      <FeaturedCard eyebrow={`${topicTitle} · 진행 중인 학습`} title={nextTitle} description={resume && !resume.boss ? `마지막으로 본 ${resume.position}쪽` : '마지막으로 공부한 곳부터 이어가요.'} stages={stageProgress} action={resume?.boss ? '보스 전투 이어가기' : '학습 이어보기'} onPress={openNext} />
       <HomeSection title="앞에서 배운 내용">
         <View style={{ borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 14, gap: 5 }}>
           <Text style={{ ...TYPOGRAPHY.label, color: COLORS.ink }}>{topicTitle}</Text>
@@ -191,7 +193,7 @@ export default function HomeScreen() {
     </>}
 
     {view === 'default' && <>
-      <FeaturedCard eyebrow={`다음 학습 · ${topicTitle}`} title={nextTitle} progress={stageProgress} progressLabel={stageLabel} action={next ? '다음 학습 시작하기' : '탐험 지도 열기'} onPress={openNext} />
+      <FeaturedCard eyebrow={`다음 학습 · ${topicTitle}`} title={nextTitle} stages={stageProgress} action={next ? '다음 학습 시작하기' : '탐험 지도 열기'} onPress={openNext} />
       <HomeSection title="오늘의 현황">
         <SummaryRow items={[
           { value: calendar.data ? `${calendar.data.streakDays}일` : '—', label: '연속 학습' },

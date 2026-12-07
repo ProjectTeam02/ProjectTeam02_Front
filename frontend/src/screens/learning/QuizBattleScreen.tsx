@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import ReviewBookmark from '../../components/game/ReviewBookmark';
 import BattleScene from '../../components/game/BattleScene';
+import { getCostumeImage, getCostumeStyle } from '../../constants/costumeImages';
 import { heroImage } from '../../constants/heroImage';
 import { getStageTheme } from '../../constants/stageImages';
 import Screen from '../../components/ui/Screen';
@@ -16,7 +17,7 @@ import LerenOption from '../../components/common/LerenOption';
 import { useBackend, useBackendAction } from '../../hooks/useBackend';
 import { useLearningQuery } from '../../hooks/useLearningQuery';
 import { useBackendProfile } from '../../context/BackendProfileContext';
-import { abandonedAttemptDecoder, attemptDecoder, isLearningId, LEARNING_PATHS, quizStartRequest, stageDetailDecoder, submissionDecoder, submissionKey, topicsDecoder, type Question, type Submission } from '../../services/learningApi';
+import { abandonedAttemptDecoder, attemptDecoder, bossRulesDecoder, isLearningId, LEARNING_PATHS, quizStartRequest, stageDetailDecoder, submissionDecoder, submissionKey, topicsDecoder, type Question, type Submission } from '../../services/learningApi';
 
 type GrowthBefore = { level: number; totalExp: number };
 
@@ -34,11 +35,19 @@ export default function QuizBattleScreen() {
   const topic = topics.data?.items.find(item => item.topicId === topicId);
   const backdrop = topic && getStageTheme(topic.topicNo)?.artwork;
   const isBossStage = stage.data?.stageType === 'BOSS';
+  // 보스의 체력과 문제 수는 일반 스테이지에 저장된 값과 다를 수 있습니다.
+  const bossRules = useLearningQuery(isBossStage && isLearningId(activeStageId) ? LEARNING_PATHS.bossDetail(activeStageId) : null, bossRulesDecoder);
+  const combatRules = isBossStage ? bossRules.data : stage.data;
   const isRelearn = stage.data?.progressStatus === 'PASSED' && !isBossStage;
   const action = useBackendAction();
   const abandonment = useBackendAction();
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const profile = useBackendProfile();
+  const character = profile.data?.characterClass;
+  const outfit = profile.data?.equippedCostumes.find(costume => costume.name);
+  const outfitImage = getCostumeImage('', outfit?.name ?? undefined);
+  const heroArt = outfitImage ?? heroImage(character);
+  const costume = getCostumeStyle(outfitImage);
   const [selection, setSelection] = useState<{ questionId: string; choiceId: string } | null>(null);
   const [proof, setProof] = useState<{ submissionId: string; attemptId: string; questionId: string; choiceId: string; growthBefore?: GrowthBefore } | null>(null);
   if ((attemptId !== undefined && !isLearningId(attemptId)) || (!attemptId && !isLearningId(stageId))) {
@@ -107,11 +116,12 @@ export default function QuizBattleScreen() {
     {!attemptId ? <>
       <ApiStatus resource={stage} label="퀴즈 단계" />
       {stage.data && <>
-        <BattleScene boss={isBossStage} hero={heroImage(profile.data?.characterClass)} backdrop={backdrop}
-          hp={stage.data.initialMonsterHp} maxHp={stage.data.initialMonsterHp} />
+        {isBossStage && <ApiStatus resource={bossRules} label="보스 전투 정보" />}
+        {combatRules && <BattleScene boss={isBossStage} hero={heroArt} classCode={character?.classCode} costume={costume} backdrop={backdrop}
+          hp={combatRules.initialMonsterHp} maxHp={combatRules.initialMonsterHp} />}
         <LerenCard title={stage.data.title} description={stage.data.description ?? undefined} />
         <>
-          <Body>최대 {stage.data.maxQuestionCount}문제</Body>
+          {combatRules && <Body>최대 {combatRules.maxQuestionCount}문제</Body>}
           {isBossStage && <Body muted>보스의 HP를 0으로 만들면 남은 문제는 보너스예요. 마지막 답안까지 제출하면 전투가 끝나요.</Body>}
           <LerenButton title={isBossStage ? '보스 전투 시작·이어하기' : isRelearn ? '재학습 퀴즈 시작·이어하기' : '퀴즈 시작·이어하기'} disabled={!stage.data.isUnlocked || action.busy} loading={action.busy} onPress={() => { void start(); }} />
           {!stage.data.isUnlocked && <Notice>이전 단계 또는 선수 주제를 먼저 완료해 주세요.</Notice>}
@@ -122,12 +132,14 @@ export default function QuizBattleScreen() {
       {stage.data && battleProgress && <BattleScene
         key={attemptId}
         boss={isBossStage}
-        hero={heroImage(profile.data?.characterClass)}
+        hero={heroArt}
+        classCode={character?.classCode}
+        costume={costume}
         backdrop={backdrop}
         hp={'hpAfter' in battleProgress ? battleProgress.hpAfter : battleProgress.hp}
-        maxHp={stage.data.initialMonsterHp}
+        maxHp={combatRules?.initialMonsterHp}
         progress={battleProgress}
-        maxAttacks={attempt.data?.maxQuestionCount ?? stage.data.maxQuestionCount}
+        maxAttacks={attempt.data?.maxQuestionCount ?? combatRules?.maxQuestionCount}
         feedback={shownFeedback}
       />}
       {attempt.data && <>

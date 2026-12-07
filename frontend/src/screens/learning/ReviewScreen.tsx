@@ -4,35 +4,37 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import Screen from '../../components/ui/Screen';
 import { ApiStatus } from '../../components/ui/ApiStatus';
-import { Body, Heading, LinkRow, Notice } from '../../components/ui/Primitives';
+import { Body, Heading, LinkRow, Notice, Progress } from '../../components/ui/Primitives';
 import LerenButton from '../../components/common/LerenButton';
 import ReviewBookmark from '../../components/game/ReviewBookmark';
-import { ReviewHero, ReviewPanel, ReviewPanelBody, ReviewPanelTitle, ReviewRow, ReviewTabs } from '../../components/game/ReviewFigmaUI.tsx';
+import { ReviewHero, ReviewPanel, ReviewPanelBody, ReviewPanelTitle, ReviewRow, ReviewSegments, ReviewTabs } from '../../components/game/ReviewFigmaUI.tsx';
 import ReviewMissionScreen from './ReviewMissionScreen';
+import ReserveGenerationPanel from './ReserveGenerationPanel';
 import { useAuth } from '../../context/AuthContext';
 import { useBackend, useBackendAction } from '../../hooks/useBackend';
 import { useLearningQuery } from '../../hooks/useLearningQuery';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { conceptDecoder, isLearningId, LEARNING_PATHS } from '../../services/learningApi';
 import { STATISTICS_PATHS, conceptsDecoder } from '../../services/statisticsApi';
-import { dueMissions, loadNotebookItems, REVIEW, reviewAttempt, type ReviewFilter, type ReviewItem } from '../../services/reviewApi';
+import { dueMissions, loadNotebookItems, reserveOverview, REVIEW, reviewAttempt, type ReviewFilter, type ReviewItem } from '../../services/reviewApi';
 
 const PAGE_SIZE = 10;
 const EMPTY_REVIEW_ITEMS: ReviewItem[] = [];
 
 export default function ReviewScreen() {
-  const params = useLocalSearchParams<{ attemptId?: string; filter?: string }>();
+  const params = useLocalSearchParams<{ attemptId?: string; filter?: string; reserveFor?: string }>();
   const { session } = useAuth();
+  const reserveFor = isLearningId(params.reserveFor) ? params.reserveFor : undefined;
   if (params.attemptId) {
     return isLearningId(params.attemptId)
-      ? <ReviewMissionScreen key={params.attemptId} attemptId={params.attemptId} />
+      ? <ReviewMissionScreen key={params.attemptId} attemptId={params.attemptId} originalId={reserveFor} />
       : <Screen title="복습 임무" tabs><Notice tone="error">복습 응시 번호가 올바르지 않아요.</Notice><LerenButton title="복습 노트 보기" onPress={() => router.replace('/review')} /></Screen>;
   }
   const initialFilter: ReviewFilter = params.filter === 'WRONG' || params.filter === 'BOOKMARK' ? params.filter : 'ALL';
-  return <Notebook key={`${session?.user.userId ?? 'guest'}:${initialFilter}`} initialFilter={initialFilter} />;
+  return <Notebook key={`${session?.user.userId ?? 'guest'}:${initialFilter}:${reserveFor ?? ''}`} initialFilter={initialFilter} reserveFor={reserveFor} />;
 }
 
-function ItemPreview({ item, conceptTitle, onBack, onSaved, onStartRecommended, busy, error }: {
+function ItemPreview({ item, conceptTitle, onBack, onSaved, onStartRecommended, busy, error, startOnReserve = false }: {
   item: ReviewItem;
   conceptTitle: string;
   onBack: () => void;
@@ -40,10 +42,45 @@ function ItemPreview({ item, conceptTitle, onBack, onSaved, onStartRecommended, 
   onStartRecommended?: () => void;
   busy: boolean;
   error: string;
+  startOnReserve?: boolean;
 }) {
+  const [tab, setTab] = useState<'original' | 'reserve'>(startOnReserve ? 'reserve' : 'original');
+  const start = useBackendAction();
   const concept = useBackend(item.conceptId ? LEARNING_PATHS.concept(item.conceptId) : null, conceptDecoder);
+  const originalId = item.originalQuestionId;
+  const reserve = useBackend(originalId && tab === 'reserve' ? REVIEW.reserve(originalId) : null, reserveOverview);
+  const reloadReserve = reserve.reload;
+  useFocusEffect(useCallback(() => { if (tab === 'reserve') reloadReserve(); }, [tab, reloadReserve]));
   const description = [item.wrongCount > 0 && `오답 ${item.wrongCount}회`, item.bookmarked && '헷갈림 저장됨'].filter(Boolean).join(' · ');
+  const openSelected = async (mode: 'original' | 'reserve') => {
+    if (!originalId || start.busy) return;
+    const url = mode === 'reserve' ? REVIEW.reserveStart(originalId) : REVIEW.originalStart(originalId);
+    const attempt = await start.run(url, reviewAttempt, 'POST');
+    if (attempt) router.push({ pathname: '/review', params: { attemptId: attempt.attemptId, reserveFor: mode === 'reserve' ? originalId : undefined } });
+    else if (mode === 'reserve') reloadReserve();
+  };
+  const progress = reserve.data;
+  const reserveText = progress?.state === 'EXHAUSTED' ? '준비된 예비 문제를 모두 풀었어요.'
+    : progress?.state === 'UNAVAILABLE' ? '지금 풀 수 있는 예비 문제가 없어요.'
+      : progress?.state === 'EMPTY' ? '이 개념의 예비 문제를 준비 중이에요.' : '같은 개념의 새로운 상황으로 다시 연습해요.';
   return <Screen title={`${conceptTitle === '복습 문항' ? '문항' : conceptTitle} 복습`} tabs back onBack={onBack}>
+    {originalId && <ReviewSegments selected={tab} onChange={setTab} labels={{ original: '기존 문제', reserve: '예비 문제' }} />}
+    {tab === 'reserve' ? <>
+      <ReviewPanel tone="soft">
+        <ReviewPanelTitle>예비 문제</ReviewPanelTitle>
+        <ReviewPanelBody>{reserveText}</ReviewPanelBody>
+        {progress && progress.prepared > 0 && <>
+          <ReviewPanelBody>{progress.completed} / {progress.prepared}문제 완료 · {progress.progress}%</ReviewPanelBody>
+          <Progress value={progress.progress / 100} />
+        </>}
+      </ReviewPanel>
+      {reserve.status !== 'success' && <ApiStatus resource={reserve} label="예비 문제 진행률" />}
+      {progress?.state === 'AVAILABLE' && progress.nextQuestion &&
+        <LerenButton title={progress.attemptId ? '예비 문제 이어 풀기' : '예비 문제 풀기'}
+          disabled={start.busy} loading={start.busy} onPress={() => void openSelected('reserve')} />}
+      {progress?.state === 'EXHAUSTED' && originalId &&
+        <ReserveGenerationPanel key={originalId} originalId={originalId} onReady={reloadReserve} />}
+    </> : <>
     <ReviewHero title="복습 문항 미리보기" description="문제와 보기를 읽고 관련 개념을 확인해 보세요." />
     <ReviewPanel>
       <ReviewPanelTitle>{item.title}</ReviewPanelTitle>
@@ -51,6 +88,7 @@ function ItemPreview({ item, conceptTitle, onBack, onSaved, onStartRecommended, 
     </ReviewPanel>
     {!!description && <ReviewPanel tone="muted"><ReviewPanelBody>지난 학습 기록 · {description}</ReviewPanelBody></ReviewPanel>}
     <ReviewBookmark key={item.questionId} questionId={item.questionId} initial={item.bookmarked} onSaved={onSaved} />
+    {originalId && <LerenButton title="기존 문제 다시 풀기" disabled={start.busy} loading={start.busy} onPress={() => void openSelected('original')} />}
     {concept.data && <ReviewPanel tone="soft">
       <ReviewPanelTitle>{concept.data.title}</ReviewPanelTitle>
       <ReviewPanelBody>{concept.data.shortDefinition ?? concept.data.summary ?? '학습 개념을 다시 확인해 보세요.'}</ReviewPanelBody>
@@ -60,18 +98,20 @@ function ItemPreview({ item, conceptTitle, onBack, onSaved, onStartRecommended, 
       <Body muted>추천 복습에서는 노트의 오답과 헷갈림 문항 중 최대 5문제를 풀어요.</Body>
       <LerenButton title="추천 문제 복습 시작" disabled={busy} loading={busy} onPress={onStartRecommended} />
     </>}
+    </>}
+    {!!start.error && <Notice tone="error">{start.error}</Notice>}
     {error ? <Notice tone="error">{error}</Notice> : null}
     <LerenButton title="복습 노트로 돌아가기" variant="secondary" onPress={onBack} />
-    <LinkRow title="AI 튜터에게 질문" onPress={() => router.push({ pathname: '/tutor', params: { concept: concept.data?.title ?? item.conceptCode } })} />
+    <LinkRow title="AI 튜터에게 질문" onPress={() => router.push({ pathname: '/tutor', params: { concept: concept.data?.title ?? item.conceptCode, conceptId: item.conceptId ?? undefined, stageId: item.sourceStageId ?? undefined } })} />
   </Screen>;
 }
 
-function Notebook({ initialFilter }: { initialFilter: ReviewFilter }) {
+function Notebook({ initialFilter, reserveFor }: { initialFilter: ReviewFilter; reserveFor?: string }) {
   const { session } = useAuth();
   const token = session?.accessToken;
   const [filter, setFilter] = useState<ReviewFilter>(initialFilter);
   const [requestedPage, setPage] = useState(1);
-  const [selected, setSelected] = useState<ReviewItem | null>(null);
+  const [selectedItem, setSelected] = useState<ReviewItem | null>(null);
   const [loadResult, setLoadResult] = useState<{
     token: string;
     reloadCount: number;
@@ -84,6 +124,7 @@ function Notebook({ initialFilter }: { initialFilter: ReviewFilter }) {
     loadResult.reloadCount === reloadCount
     ? loadResult : null;
   const items = currentLoad?.items ?? EMPTY_REVIEW_ITEMS;
+  const selected = selectedItem ?? items.find(item => reserveFor && item.originalQuestionId === reserveFor);
   const loading = !!token && !currentLoad;
   const loadError = !token
     ? '로그인 후 복습 노트를 확인해 주세요.'
@@ -142,7 +183,8 @@ function Notebook({ initialFilter }: { initialFilter: ReviewFilter }) {
   };
 
   if (selected) return <ItemPreview
-    item={selected} conceptTitle={label(selected)} onBack={() => setSelected(null)}
+    key={selected.questionId} item={selected} conceptTitle={label(selected)} startOnReserve={!!reserveFor}
+    onBack={() => { if (reserveFor) router.replace('/review'); else setSelected(null); }}
     onSaved={bookmarked => { setSelected({ ...selected, bookmarked }); refresh(); }}
     onStartRecommended={items.length > 0 ? () => void openReview() : undefined} busy={start.busy} error={start.error}
   />;
@@ -166,8 +208,9 @@ function Notebook({ initialFilter }: { initialFilter: ReviewFilter }) {
       {filter !== 'ALL' && <Body muted>{filter === 'WRONG' ? '틀린 문제들을 다시 정리해요.' : '헷갈림으로 직접 체크한 문제들이에요.'}</Body>}
       {eligible.length ? <View style={s.list}>
         {shown.map((item, index) => <ReviewRow key={item.questionId}
-          title={item.title}
-          description={[conceptNames.get(item.conceptId ?? ''), description(item)].filter(Boolean).join(' · ')}
+          title={conceptNames.get(item.conceptId ?? '') ?? '복습 문항'}
+          description={description(item)}
+          detail={item.title}
           last={index === shown.length - 1}
           onPress={() => setSelected(item)} />)}
       </View> : <ReviewPanel tone="muted">

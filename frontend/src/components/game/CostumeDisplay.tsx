@@ -1,14 +1,12 @@
 
 import { Pressable, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
-import { COSTUME_IMAGES, getCostumeImage } from '../../constants/costumeImages';
+import { getCostumeImage, getCostumeStyle } from '../../constants/costumeImages';
 import type { Costume } from '../../services/costumeApi';
 import LerenCharacter from '../common/LerenCharacter';
 
 function swatch(source?: ImageSourcePropType) {
-  if (source === COSTUME_IMAGES.guardian) return { base: '#FFF3D7', shade: '#ECDDAE' };
-  if (source === COSTUME_IMAGES.starlight) return { base: '#EFEEF9', shade: '#D9D7E9' };
-  return { base: COLORS.soft, shade: '#D3DFF9' };
+  return getCostumeStyle(source) ?? { base: COLORS.soft, shade: '#D3DFF9' };
 }
 
 export function CostumeArt({ item, fallback, size, height }: { item?: Costume; fallback?: ImageSourcePropType; size: number; height: number }) {
