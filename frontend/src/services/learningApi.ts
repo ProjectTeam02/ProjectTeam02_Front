@@ -42,6 +42,13 @@ export const stageDetailDecoder = (value: unknown): StageDetail => {
     ...(d.requiredCorrectCount == null ? {} : { requiredCorrectCount: integer(d.requiredCorrectCount) }),
     concepts: array(d.concepts, item => { const c = object(item); return { conceptId: id(c.conceptId), title: str(c.title), shortDefinition: nullable(c.shortDefinition), summary: nullable(c.summary) }; }) };
 };
+export const bossRulesDecoder = (value: unknown) => {
+  const d = object(value);
+  const initialMonsterHp = integer(d.initialMonsterHp);
+  const maxQuestionCount = integer(d.maxQuestionCount);
+  if (!initialMonsterHp || !maxQuestionCount) invalid();
+  return { initialMonsterHp, maxQuestionCount };
+};
 export interface Concept {
   conceptId: string; topicId: string; title: string; shortDefinition: string | null; summary: string | null;
   cards: { sectionId: string; pageNo: number; sortOrder: number; title: string | null; body: string; sectionType: string }[];
@@ -156,6 +163,7 @@ export const activeProgressDecoder = (value: unknown) => array(object(value).ite
 }).sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')));
 
 export const LEARNING_PATHS = {
+  bossDetail: (id: string) => `/api/v1/bosses/${routeId(id)}`,
   bossStart: (id: string) => `/api/v1/bosses/${routeId(id)}/attempts`,
   bossAttempt: (id: string) => `/api/v1/boss-attempts/${routeId(id)}`,
   bossAnswer: (id: string) => `/api/v1/boss-attempts/${routeId(id)}/answers`,

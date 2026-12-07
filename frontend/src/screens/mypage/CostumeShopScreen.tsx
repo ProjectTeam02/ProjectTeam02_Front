@@ -12,7 +12,7 @@ import LerenButton from '../../components/common/LerenButton';
 import LerenCard from '../../components/common/LerenCard';
 import { useBackendAction } from '../../hooks/useBackend';
 import { useBackendProfile } from '../../context/BackendProfileContext';
-import { COSTUME_PATHS, costumesDecoder, costumeDecoder, purchaseDecoder, inventoryDecoder, type Costume } from '../../services/costumeApi';
+import { COSTUME_PATHS, costumeClassName, costumesDecoder, costumeDecoder, purchaseDecoder, inventoryDecoder, type Costume } from '../../services/costumeApi';
 import { CostumeArt, CostumeTile, CostumeShowcase, costumeGrid } from '../../components/game/CostumeDisplay';
 import { useLearningQuery } from '../../hooks/useLearningQuery';
 
@@ -89,6 +89,7 @@ export default function CostumeShopScreen() {
         <Heading>{item.name}</Heading>{!!item.description && <Body muted>{item.description}</Body>}
         {!!item.flavorText && <Body muted>{item.flavorText}</Body>}
         <LerenCard><Body>상품 가격 · {item.priceCoin == null ? '구매 불가' : item.priceCoin.toLocaleString() + ' 코인'}</Body>
+          {!!item.classCode && <Body>연결 직업 · {costumeClassName(item.classCode)}</Body>}
           <Body>내 코인 · {balance?.toLocaleString() ?? '—'}</Body></LerenCard>
         {item.owned ? <LerenButton title="내 옷장 보기" onPress={() => router.push('/wardrobe')} />
           : missing > 0 ? <><LerenCard variant="reward" title={missing.toLocaleString() + '코인이 더 필요해요'} />
@@ -107,7 +108,7 @@ export default function CostumeShopScreen() {
         <LerenButton title="이전" style={s.page} variant="secondary" disabled={page <= 1} onPress={() => setPage(v => v - 1)} />
         <LerenButton title={`다음 (${page}/${totalPages})`} style={s.page} variant="secondary" disabled={page >= totalPages} onPress={() => setPage(v => v + 1)} />
       </Row>}
-      <LinkRow title="내 옷장" subtitle={inventory.data ? inventory.data.items.length + '개 보유' : '보유한 코스튬 보기'} onPress={() => router.push('/wardrobe')} />
+      <LinkRow title="내 옷장" subtitle={inventory.data ? inventory.data.purchasedItems.length + '개 보유' : '보유한 코스튬 보기'} onPress={() => router.push('/wardrobe')} />
     </>}
   </Screen>;
 }

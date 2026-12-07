@@ -29,6 +29,7 @@ export interface LerenOptionProps {
   state?: keyof typeof STATES;
   onPress?: PressableProps['onPress'];
   disabled?: boolean;
+  singleChoice?: boolean;
 }
 
 export default function LerenOption({
@@ -37,15 +38,16 @@ export default function LerenOption({
   state = 'default',
   onPress,
   disabled = false,
+  singleChoice = false,
 }: LerenOptionProps = {}) {
   const [backgroundColor, borderColor] =
     STATES[state] || STATES.default;
 
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={singleChoice ? 'radio' : 'button'}
       accessibilityState={{
-        selected: state === 'selected',
+        ...(singleChoice ? { checked: state === 'selected' } : { selected: state === 'selected' }),
         disabled,
       }}
       onPress={onPress}

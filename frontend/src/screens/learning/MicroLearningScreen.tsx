@@ -1,5 +1,5 @@
-/** Figma 15번 마이크로러닝 화면에 서버 개념, 읽은 위치, 퀴즈 이동을 연결합니다. */
-import { useCallback, useEffect, useState } from 'react';
+/** 서버 학습 카드를 읽고 핵심 정리를 확인한 뒤 퀴즈 전투를 시작합니다. */
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BookOpen, ChevronLeft, ChevronRight, TriangleAlert } from 'lucide-react-native';
@@ -14,7 +14,7 @@ import { useBackend, useBackendAction } from '../../hooks/useBackend';
 import { useAuth } from '../../context/AuthContext';
 import { backendRequest, object } from '../../services/backend';
 import {
-  activeProgressDecoder, conceptDecoder, isLearningId, LEARNING_PATHS, stageDetailDecoder, topicsDecoder,
+  activeProgressDecoder, attemptDecoder, conceptDecoder, isLearningId, LEARNING_PATHS, quizStartRequest, stageDetailDecoder, topicsDecoder,
   type Concept, type StageDetail,
 } from '../../services/learningApi';
 import { getLessonSummary } from './lessonSummary';
@@ -73,17 +73,28 @@ function Lesson({ stage }: { stage: StageDetail }) {
   });
   const saved = progress.data?.find(item => item.stageId === stage.stageId)?.position ?? 1;
   const position = Math.max(1, Math.min(picked ?? saved, pages.length));
+  const lastPage = position === pages.length;
   const page = progress.status === 'loading' ? undefined : pages[position - 1];
   const canSave = !!page && !isBoss && stage.progressStatus !== 'PASSED';
   const openQuiz = () => router.push({ pathname: '/quiz', params: { stageId: stage.stageId } });
   const toSteps = useCallback(() => router.dismissTo({ pathname: '/steps', params: { topicId: stage.topicId } }), [stage.topicId]);
   const back = useCallback(() => router.canGoBack() ? router.back() : toSteps(), [toSteps]);
 
+  // 핵심 정리에서 확정하면 기존 퀴즈 시작 규칙으로 응시를 받아 첫 문제를 엽니다.
+  const startBattle = async () => {
+    const { path, body } = quizStartRequest(stage, false);
+    const attempt = await save.run(path, attemptDecoder, 'POST', body);
+    if (attempt) router.push({ pathname: '/quiz', params: { stageId: attempt.stageId, attemptId: attempt.attemptId, kind: isBoss ? 'boss' : 'normal' } });
+  };
+
   const requestBack = useCallback(() => {
-    if (summary) { setSummary(false); return; }
+    if (summary) {
+      if (!save.busy) setSummary(false);
+      return;
+    }
     if (canSave) { setExitTarget('back'); return; }
     back();
-  }, [back, canSave, summary]);
+  }, [back, canSave, save.busy, summary]);
 
   // 안드로이드의 시스템 뒤로가기도 헤더와 동일한 저장 확인을 거칩니다.
   useFocusEffect(useCallback(() => {
@@ -118,11 +129,10 @@ function Lesson({ stage }: { stage: StageDetail }) {
     : isBoss ? stage.stageCode + ' · 보스 전투' : stage.stageCode;
   const regionalLesson = topic?.topicNo === 2 || topic?.topicNo === 7;
   const quickQuiz = isBoss || (topic?.topicNo === 1 && stage.stageNo === 2);
-  const conceptSummary = page && getLessonSummary(page.concept);
-  const quizLabel = isBoss ? '보스 전투로' : '퀴즈 전투 시작';
-  const quizButton = <LerenButton title={quizLabel} disabled={save.busy} onPress={openQuiz} />;
-  const reviewButton = <LerenButton title="핵심 정리 보기" variant={regionalLesson || quickQuiz ? 'secondary' : 'primary'}
-    style={regionalLesson || quickQuiz ? styles.secondaryButton : undefined} disabled={save.busy} onPress={() => setSummary(true)} />;
+  const battleLabel = isBoss ? '보스 전투 시작' : '전투 시작';
+  const summaryLabel = lastPage || quickQuiz ? battleLabel : '핵심 정리 보기';
+  // 마지막 카드에서는 전투에 쓰이는 단계의 개념을 순서대로 정리합니다.
+  const summaryConcepts = lastPage && concepts ? concepts : page ? [page.concept] : [];
   // 보고 있는 카드의 개념 ID로 튜터가 승인된 원문을 찾을 수 있습니다.
   const tutorButton = page && <LinkRow title={quickQuiz ? `${page.concept.title}이 더 궁금해요` : '헷갈리는 개념이 있나요?'} subtitle="AI 튜터에게 질문"
     onPress={() => router.push({ pathname: '/tutor', params: { concept: page.concept.title, conceptId: page.concept.conceptId, stageId: stage.stageId } })} />;
@@ -141,7 +151,7 @@ function Lesson({ stage }: { stage: StageDetail }) {
           <Row style={styles.pageControls}>
             {!summary && pages.length > 1 && <PageArrow previous disabled={save.busy || position === 1} onPress={() => void go(position - 1)} />}
             <Text style={styles.progressLabel}>
-              {position} / {pages.length}{summary ? (position === pages.length ? ' · 읽기 완료' : '') : ` · 약 ${pages.length}분`}
+              {position} / {pages.length}{summary ? (lastPage ? ' · 읽기 완료' : '') : ` · 약 ${pages.length}분`}
             </Text>
             {!summary && pages.length > 1 && <PageArrow disabled={save.busy || position === pages.length} onPress={() => void go(position + 1)} />}
           </Row>
@@ -149,37 +159,33 @@ function Lesson({ stage }: { stage: StageDetail }) {
         <Progress value={position / pages.length} />
       </View>
       {summary ? <>
-        <LessonCard title={page.concept.title} body={page.concept.shortDefinition ?? undefined} tone="intro" icon={BookOpen} />
-        <LessonCard title="기억해요" body={conceptSummary || page.concept.shortDefinition || page.cards[0]?.body} tone="intro" />
+        {summaryConcepts.map(concept => {
+          const recap = getLessonSummary(concept);
+          return <Fragment key={concept.conceptId}>
+            <LessonCard title={concept.title} body={concept.shortDefinition || (!recap ? concept.cards[0]?.body : undefined)} tone="intro" icon={BookOpen} />
+            {!!recap && <LessonCard title="기억해요" body={recap} tone="intro" />}
+          </Fragment>;
+        })}
         <LessonCard title="이제 퀴즈로 확인해요"
           body={`${isBoss ? '보스 몬스터' : '일반 몬스터'} · 최대 ${stage.maxQuestionCount}문제\n${isBoss ? '보스 HP가 0이 되면 남은 보너스 문제까지 풀어요.' : '적 HP가 0이면 남은 문제 없이 바로 클리어해요.'}`} />
-        {quizButton}
-        <LerenButton title="학습 내용 다시 보기" variant="secondary" style={styles.secondaryButton} onPress={() => setSummary(false)} />
+        <LerenButton title={battleLabel} loading={save.busy} onPress={() => void startBattle()} />
+        <LerenButton title="학습 내용 다시 보기" variant="secondary" style={styles.secondaryButton} disabled={save.busy} onPress={() => setSummary(false)} />
       </> : <>
         <ReadingCards page={page} description={stage.description} />
         {concepts && concepts.length > 1 && <Row style={styles.conceptList}>
           {concepts.map(concept => <Chip key={concept.conceptId} label={concept.title} active={concept === page.concept}
             onPress={() => void go(pages.findIndex(item => item.concept === concept) + 1)} />)}
         </Row>}
-        {quickQuiz ? <>
-          {tutorButton}
-          {quizButton}
-          <LerenButton title="단계 목록으로 돌아가기" variant="secondary" style={styles.secondaryButton} onPress={requestSteps} />
-          {!!conceptSummary && reviewButton}
-        </> : regionalLesson ? <>
-          <LerenButton title="지역 단계로 돌아가기" onPress={requestSteps} />
-          {tutorButton}
-          {reviewButton}
-        </> : <>
-          {reviewButton}
-          {tutorButton}
-        </>}
+        <LerenButton title={summaryLabel} disabled={save.busy} onPress={() => setSummary(true)} />
+        {tutorButton}
+        {(quickQuiz || regionalLesson) && <LerenButton title={regionalLesson ? '지역 단계로 돌아가기' : '단계 목록으로 돌아가기'}
+          variant="secondary" style={styles.secondaryButton} onPress={requestSteps} />}
       </>}
     </>}
     {concepts?.length === 0 && <>
       {!isBoss && <Notice>이 단계에 공개된 학습 개념이 없습니다.</Notice>}
       {!!stage.description && <LessonCard title={stage.title} body={stage.description} tone="intro" />}
-      {quizButton}
+      <LerenButton title={isBoss ? '보스 전투로' : '퀴즈 전투 시작'} disabled={save.busy} onPress={openQuiz} />
       <LerenButton title="단계 목록으로 돌아가기" variant="secondary" style={styles.secondaryButton} onPress={toSteps} />
     </>}
     {!!save.error && !exitTarget && <Notice tone="error">{save.error}</Notice>}

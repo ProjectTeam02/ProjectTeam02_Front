@@ -15,10 +15,10 @@ import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { conceptDecoder, LEARNING_PATHS } from '../../services/learningApi';
 import { loadAttemptItems, REVIEW, reviewAttempt, type ReviewAttempt, type ReviewItem } from '../../services/reviewApi';
 
-export default function ReviewMissionScreen({ attemptId }: { attemptId: string }) {
+export default function ReviewMissionScreen({ attemptId, originalId }: { attemptId: string; originalId?: string }) {
   const resource = useBackend(REVIEW.attempt(attemptId), reviewAttempt);
   if (resource.data && resource.data.status !== 'ABANDONED') {
-    return <Mission key={resource.data.attemptId} initial={resource.data} reload={resource.reload} />;
+    return <Mission key={resource.data.attemptId} initial={resource.data} reload={resource.reload} originalId={originalId} />;
   }
   return <Screen title="복습 문제" back tabs>
     {resource.data?.status === 'ABANDONED'
@@ -28,9 +28,10 @@ export default function ReviewMissionScreen({ attemptId }: { attemptId: string }
   </Screen>;
 }
 
-function Mission({ initial, reload }: { initial: ReviewAttempt; reload: () => void }) {
+function Mission({ initial, reload, originalId }: { initial: ReviewAttempt; reload: () => void; originalId?: string }) {
   const { session } = useAuth();
   const token = session?.accessToken;
+  const isReserve = initial.reviewType === 'RESERVE';
   const [attempt, setAttempt] = useState(initial);
   const [loadResult, setLoadResult] = useState<{
     token: string;
@@ -56,7 +57,7 @@ function Mission({ initial, reload }: { initial: ReviewAttempt; reload: () => vo
 
   // 복습 노트에서 오답·북마크 상태를 읽고, 이전 응답에 문항 본문이 없는 경우에도 사용합니다.
   useEffect(() => {
-    if (!token || initial.status === 'COMPLETED') return;
+    if (!token || isReserve || initial.status === 'COMPLETED') return;
     const controller = new AbortController();
     loadAttemptItems(token, initial.answers.map(a => a.questionId), controller.signal)
       .then(found => {
@@ -73,7 +74,7 @@ function Mission({ initial, reload }: { initial: ReviewAttempt; reload: () => vo
         }
       });
     return () => controller.abort();
-  }, [token, initial, retry]);
+  }, [token, initial, isReserve, retry]);
 
   const feedback = attempt.answers.find(a => a.submissionId === feedbackId);
   const answer = feedback ?? attempt.answers.find(a => a.choiceId === null);
@@ -84,6 +85,11 @@ function Mission({ initial, reload }: { initial: ReviewAttempt; reload: () => vo
   const conceptTitle = concept.data?.title ?? '복습';
   const checked = question ? bookmarks[question.questionId] ?? item?.bookmarked : undefined;
   const lastSubmitted = attempt.answers.filter(a => a.choiceId !== null).at(-1);
+  const returnToReserve = () => {
+    if (originalId) router.replace({ pathname: '/review', params: { reserveFor: originalId } });
+    else if (router.canGoBack()) router.back();
+    else router.replace('/review');
+  };
 
   const submit = async () => {
     if (!answer || !selected || feedback || action.busy) return;
@@ -116,15 +122,16 @@ function Mission({ initial, reload }: { initial: ReviewAttempt; reload: () => vo
       <ReviewPanelTitle>복습 결과가 저장되었어요</ReviewPanelTitle>
       <ReviewPanelBody>이번 복습의 정답 수와 완료 상태가 서버에 저장되었습니다.</ReviewPanelBody>
     </ReviewPanel>
-    <LerenButton title="다른 개념 복습하기" onPress={() => router.replace('/review')} />
+    <LerenButton title={isReserve ? '예비 문제 목록으로' : '다른 개념 복습하기'}
+      onPress={isReserve ? returnToReserve : () => router.replace('/review')} />
     <LerenButton title="홈으로 돌아가기" variant="secondary" onPress={() => router.replace('/home')} />
     <ReviewPanel tone="default">
       <ReviewRow title="나의 학습 통계" description="정답률과 학습 성과 확인하기" last onPress={() => router.push('/statistics')} />
     </ReviewPanel>
   </Screen>;
 
-  return <Screen title={`${conceptTitle} 문제`} back tabs>
-    {answer && <View style={s.progressBox}>
+  return <Screen title={isReserve ? '예비 문제' : `${conceptTitle} 복습`} back tabs>
+    {answer && !feedback && <View style={s.progressBox}>
       <View style={s.progressRow}>
         <Text style={s.progressLabel}>복습 문제</Text>
         <Text style={s.progressCount}>{answer.order} / {attempt.count}</Text>
@@ -135,17 +142,17 @@ function Mission({ initial, reload }: { initial: ReviewAttempt; reload: () => vo
     {question ? <>
       {!feedback && <>
         <Text style={s.questionTitle}>{question.title}</Text>
-        <View style={s.options}>
+        <View style={s.options} accessibilityRole="radiogroup">
           {question.choices.map((choice, i) => <LerenOption key={choice.id} number={i + 1} title={choice.content}
             state={choice.id === selected ? 'selected' : 'default'}
-            disabled={sent || action.busy}
+            disabled={sent || action.busy} singleChoice
             onPress={() => setSelected(choice.id)} />)}
         </View>
-        <View style={s.bookmarkArea}>
+        {!isReserve && <View style={s.bookmarkArea}>
           <ReviewBookmark key={question.questionId} questionId={question.questionId} initial={checked}
             onSaved={value => setBookmarks(state => ({ ...state, [question.questionId]: value }))} />
-        </View>
-        <Text style={s.help}>정답을 고른 뒤 제출해 주세요. 헷갈린 문항은 직접 체크해서 보관할 수 있어요.</Text>
+        </View>}
+        <Text style={s.help}>정답을 고른 뒤 제출해 주세요.</Text>
         <LerenButton title={sent ? '같은 답안 다시 전송' : '답안 제출'} disabled={!selected || action.busy} loading={action.busy} onPress={() => void submit()} />
         <LerenButton title={showConcept ? '개념 설명 닫기' : '개념 다시 보기'} variant="secondary" onPress={() => setShowConcept(v => !v)} />
         {showConcept && <ReviewPanel tone="soft">
@@ -163,7 +170,7 @@ function Mission({ initial, reload }: { initial: ReviewAttempt; reload: () => vo
       {feedback && <>
         <ReviewHero title={feedback.isCorrect ? '정답이에요!' : '다시 기억해 봐요'}
           description={feedback.isCorrect ? `${conceptTitle} 개념을 잘 확인했어요.` : '문제의 해설을 읽고 관련 개념을 다시 확인해요.'}
-          character={false} />
+          character={false} correct={feedback.isCorrect === true} />
         <ReviewPanel tone="soft">
           <ReviewPanelTitle>{feedback.isCorrect ? '정답' : '제출 결과'} · {concept.data?.title ?? '문제 해설'}</ReviewPanelTitle>
           <ReviewPanelBody>{feedback.explanation ?? '서버에서 별도의 문제 해설을 제공하지 않았어요.'}</ReviewPanelBody>
@@ -172,18 +179,21 @@ function Mission({ initial, reload }: { initial: ReviewAttempt; reload: () => vo
           <ReviewPanelTitle>다시 기억해요</ReviewPanelTitle>
           <ReviewPanelBody>{concept.data?.summary ?? concept.data?.shortDefinition ?? '관련 경제 개념을 확인하고 다음 복습 문제로 넘어가 보세요.'}</ReviewPanelBody>
         </ReviewPanel>
-        <View style={s.bookmarkArea}>
-          <ReviewBookmark key={question.questionId} questionId={question.questionId} initial={checked}
-            onSaved={value => setBookmarks(state => ({ ...state, [question.questionId]: value }))} />
-        </View>
         <ReviewPanel tone="default">
           <ReviewRow title="더 쉽게 설명해 주세요" description="AI 튜터에게 질문" last
-            onPress={() => router.push({ pathname: '/tutor', params: { concept: concept.data?.title ?? item?.conceptCode } })} />
+            onPress={() => router.push({ pathname: '/tutor', params: { concept: concept.data?.title ?? item?.conceptCode,
+              conceptId: question.conceptId ?? undefined, stageId: item?.sourceStageId ?? undefined } })} />
         </ReviewPanel>
+        {!isReserve && <>
+          <View style={s.bookmarkArea}>
+            <ReviewBookmark key={question.questionId} questionId={question.questionId} initial={checked}
+              onSaved={value => setBookmarks(state => ({ ...state, [question.questionId]: value }))} />
+          </View>
+          <Text style={s.help}>체크한 문항은 재풀이 정답만으로 자동 해제되지 않아요.</Text>
+        </>}
         <LerenButton title={attempt.status === 'COMPLETED' ? '복습 결과 확인' : '다음 복습 문제'} onPress={next} />
-        <Text style={s.help}>헷갈림 체크는 정답 여부와 별도로 저장됩니다. 해제해도 과거 오답 기록은 삭제되지 않아요.</Text>
       </>}
-    </> : !loadError && !items ? <View style={s.loading}><ActivityIndicator color={COLORS.primary} /><Body muted>복습 문제를 불러오는 중이에요.</Body></View>
+    </> : !isReserve && !loadError && !items ? <View style={s.loading}><ActivityIndicator color={COLORS.primary} /><Body muted>복습 문제를 불러오는 중이에요.</Body></View>
       : <>
         <Notice tone="error">{loadError || '배정된 문항을 찾지 못했어요. 다시 불러와 주세요.'}</Notice>
         <LerenButton title="복습 문항 다시 조회" variant="secondary" onPress={() => { setRetry(v => v + 1); reload(); }} />

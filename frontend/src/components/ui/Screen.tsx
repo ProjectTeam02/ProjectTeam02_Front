@@ -2,8 +2,7 @@
 import type { ReactNode } from 'react';
 import { ChevronLeft } from 'lucide-react-native';
 import { Notice } from './Primitives';
-import LerenIcon from '../common/LerenIcon';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, usePathname, type Href } from 'expo-router';
 import { COLORS, LAYOUT, TYPOGRAPHY } from '../../constants/theme';
@@ -13,12 +12,14 @@ interface ScreenProps {
   illustratedStage?: boolean; footer?: ReactNode; scroll?: boolean; right?: ReactNode; onBack?: () => void; preview?: boolean; }
 // 홈부터 AI 튜터까지 같은 하단 탭 아이콘과 선택 상태를 사용합니다.
 const TABS = [
-  { path: '/home', label: '홈', icon: 'House' },
-  { path: '/explore', label: '탐험', icon: 'Map' },
-  { path: '/review', label: '복습', icon: 'BookOpenCheck' },
-  { path: '/tutor', label: 'AI 질문', icon: 'MessageSquareMore' },
-  { path: '/mypage', label: '마이', icon: 'UserRound' },
+  { path: '/home', label: '홈', icon: require('../../../assets/figma06/tab-home.png'), selected: require('../../../assets/figma06/tab-home-active.png') },
+  { path: '/explore', label: '탐험', icon: require('../../../assets/figma06/tab-map.png'), selected: require('../../../assets/figma06/tab-map-active.png') },
+  { path: '/review', label: '복습', icon: require('../../../assets/figma06/tab-review.png'), selected: require('../../../assets/figma06/tab-review-active.png') },
+  { path: '/tutor', label: 'AI 질문', icon: require('../../../assets/figma06/tab-ai.png'), selected: require('../../../assets/figma06/tab-ai-active.png') },
+  { path: '/mypage', label: '마이', icon: require('../../../assets/figma06/tab-my.png'), selected: require('../../../assets/figma06/tab-my.png') },
 ] as const;
+
+const book = require('../../../assets/figma06/book.png');
 
 // 390 × 844 프레임의 본문 스크롤 영역 안쪽 여백. 상태 표시줄은 기기 안전 영역이 담당합니다.
 const bodySpacing: Record<string, ViewStyle> = {
@@ -66,8 +67,10 @@ export default function Screen({ title, children, back = true, tabs = false, foo
                 {illustrated ? <ChevronLeft size={23} color="#131E46" strokeWidth={2.35} /> : <Text style={styles.chevron}>‹</Text>}
               </Pressable>
             )}
-            <Text style={[styles.title, illustrated && styles.exploreTitle]} accessibilityRole="header">{title}</Text>{right}
+            <Text style={[styles.title, illustrated && styles.exploreTitle]} accessibilityRole="header">{title}</Text>
+            {right ?? (['/lesson', '/review'].includes(pathname) ? <Image source={book} style={styles.headerIcon} accessible={false} /> : null)}
           </View>}
+          {!!title && tabs && !illustrated && <View style={styles.headerRule} />}
           {scroll ? <ScrollView style={styles.flex} contentContainerStyle={styles.grow} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>{body}</ScrollView> : body}
           {footer && <View style={[styles.footer, illustrated && styles.mapFooter, pathname === '/tutor' && styles.tutorFooter]}>{footer}</View>}
           {tabs && <View style={styles.tabs}>
@@ -77,7 +80,8 @@ export default function Screen({ title, children, back = true, tabs = false, foo
               return (
                 <Pressable key={tab.path} accessibilityRole="tab" accessibilityLabel={tab.label} aria-selected={active} onPress={() => { if (pathname !== tab.path) router.replace(tab.path as Href); }} style={styles.tab}>
                   <View style={[styles.iconSlot, active && styles.selectedTab]}>
-                    <LerenIcon name={tab.icon} size={22} color={active ? COLORS.primary : COLORS.muted} strokeWidth={1.9} />
+                    <Image source={active ? tab.selected : tab.icon} resizeMode="contain"
+                      style={[styles.tabIcon, active && tab.path === '/mypage' && { tintColor: COLORS.primary }]} accessible={false} />
                   </View>
                   <Text style={[styles.tabLabel, active && styles.active]}>{tab.label}</Text>
                 </Pressable>
@@ -95,6 +99,9 @@ const styles = StyleSheet.create({
   widePhone: { maxWidth: LAYOUT.contentMaxWidth },
   authHeader: { minHeight: LAYOUT.headerHeight },
   standardHeader: { minHeight: 50, marginBottom: 4 },
+  headerRule: { marginHorizontal: 24, height: StyleSheet.hairlineWidth, backgroundColor: COLORS.line },
+  headerIcon: { width: 31, height: 31 },
+  tabIcon: { width: 21, height: 21 },
   header: { paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8 },
   exploreHeader: { minHeight: 44, paddingHorizontal: 12, gap: 2 },
   back: { width: 22, height: 44, justifyContent: 'center' }, chevron: { fontSize: 28, color: COLORS.ink },

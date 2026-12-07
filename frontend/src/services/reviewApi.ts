@@ -17,6 +17,10 @@ export const REVIEW = {
   start: (missionId?: string) => missionId === undefined
     ? '/api/v1/reviews/attempts'
     : `/api/v1/reviews/missions/${id(missionId)}/attempts`,
+  originalStart: (originalId: string) => `/api/v1/reviews/items/${id(originalId)}/attempts`,
+  reserve: (originalId: string) => `/api/v1/reviews/items/${id(originalId)}/reserve`,
+  reserveStart: (originalId: string) => `/api/v1/reviews/items/${id(originalId)}/reserve/attempts`,
+  reserveGeneration: (originalId: string) => `/api/v1/reviews/items/${id(originalId)}/reserve/generation`,
   attempt: (attemptId: string) => `/api/v1/review-attempts/${id(attemptId)}`,
   answers: (attemptId: string) => `/api/v1/review-attempts/${id(attemptId)}/answers`,
   bookmark: (questionId: string) => `/api/v1/questions/${id(questionId)}/bookmark`,
@@ -39,6 +43,7 @@ function reviewItem(value: unknown) {
   const d = object(value);
   return {
     ...reviewQuestion(d.question),
+    originalQuestionId: optionalId(d.originalQuestionId),
     conceptCode: str(d.conceptCode),
     sourceStageId: optionalId(d.sourceStageId),
     firstReason: str(d.firstReason),
@@ -71,6 +76,7 @@ export function reviewAttempt(value: unknown) {
   return {
     attemptId: id(d.reviewAttemptId),
     status: str(d.status),
+    reviewType: d.reviewType === undefined ? null : str(d.reviewType),
     count: num(d.questionCount),
     submitted: num(d.submittedCount),
     correct: num(d.correctCount),
@@ -89,6 +95,35 @@ export function reviewAttempt(value: unknown) {
   };
 }
 export type ReviewAttempt = ReturnType<typeof reviewAttempt>;
+
+/** 예비 문항 상태를 서버와 동일한 네 가지로 해석합니다. */
+export function reserveOverview(value: unknown) {
+  const d = object(value);
+  const state = str(d.state);
+  if (state !== 'AVAILABLE' && state !== 'EMPTY' && state !== 'EXHAUSTED' && state !== 'UNAVAILABLE') {
+    throw new BackendError('예비 문항 상태를 확인할 수 없습니다.');
+  }
+  return {
+    state,
+    prepared: num(d.preparedCount),
+    completed: num(d.completedCount),
+    progress: num(d.progressPercent),
+    attemptId: optionalId(d.reviewAttemptId),
+    nextQuestion: d.nextQuestion == null ? null : reviewQuestion(d.nextQuestion),
+  };
+}
+
+/** 요청형 문항은 백엔드가 승인 상태를 반환한 다음 기존 예비 풀이 흐름에 들어갑니다. */
+export function reserveGeneration(value: unknown) {
+  const payload = object(value);
+  if (payload.job === null) return null;
+  const job = object(payload.job);
+  const status = str(job.status);
+  if (status !== 'ACCEPTED' && status !== 'GENERATING' && status !== 'PENDING_REVIEW'
+    && status !== 'READY' && status !== 'FAILED') throw new BackendError('추가 문항 요청 상태를 확인할 수 없습니다.');
+  return { requestId: id(job.requestId), status, count: num(job.questionCount),
+    failureCode: nullableStr(job.failureCode) } as const;
+}
 
 export const bookmarkResult = (v: unknown) => ({ bookmarked: bool(object(v).bookmarked) });
 

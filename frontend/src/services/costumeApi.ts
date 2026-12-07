@@ -9,17 +9,29 @@ const nullablePrice = (v: unknown): number | null => v === null ? null : integer
 const bool = (v: unknown): boolean => typeof v === 'boolean' ? v : invalid();
 const array = <T>(v: unknown, decode: (item: unknown) => T): T[] => Array.isArray(v) ? v.map(decode) : invalid();
 
+const CLASS_NAMES = { WARRIOR: '검사', MAGE: '마법사', ARCHER: '궁수' } as const;
+type CostumeClassCode = keyof typeof CLASS_NAMES;
+type CostumeAcquireType = 'DEFAULT' | 'PURCHASE';
+
+// 서버가 연결 직업을 지정한 상품에만 안내 이름을 표시합니다.
+export const costumeClassName = (code: CostumeClassCode | null) => code ? CLASS_NAMES[code] : null;
+
 export interface Costume {
   itemId: string; costumeCode: string; name: string; description: string | null; flavorText: string | null;
   category: string; priceCoin: number | null; imageKey: string | null; thumbnailKey: string | null;
   isOnSale: boolean; owned: boolean; equipped: boolean;
+  classCode: CostumeClassCode | null; acquireType?: CostumeAcquireType;
 }
 export const costumeDecoder = (value: unknown): Costume => {
   const d = object(value);
+  const code = d.classCode;
+  const classCode = code == null ? null : code === 'WARRIOR' || code === 'MAGE' || code === 'ARCHER' ? code : invalid();
+  const acquired = d.acquireType;
+  const acquireType = acquired === undefined || acquired === 'DEFAULT' || acquired === 'PURCHASE' ? acquired : invalid();
   return { itemId: str(d.itemId), costumeCode: str(d.costumeCode), name: str(d.name),
     description: nullable(d.description), flavorText: nullable(d.flavorText), category: str(d.category),
     priceCoin: nullablePrice(d.priceCoin), imageKey: nullable(d.imageKey), thumbnailKey: nullable(d.thumbnailKey),
-    isOnSale: bool(d.isOnSale), owned: bool(d.owned), equipped: bool(d.equipped) };
+    isOnSale: bool(d.isOnSale), owned: bool(d.owned), equipped: bool(d.equipped), classCode, acquireType };
 };
 export interface CostumeList { items: Costume[]; page: number; size: number; total: number }
 export const costumesDecoder = (value: unknown): CostumeList => {
@@ -33,10 +45,13 @@ export const purchaseDecoder = (value: unknown): CostumePurchase => {
     duplicate: d.duplicate === undefined ? undefined : bool(d.duplicate) };
 };
 
-export interface CostumeInventory { items: Costume[]; equipped: { category: string; itemId: string }[] }
+export interface CostumeInventory { items: Costume[]; purchasedItems: Costume[]; equipped: { category: string; itemId: string }[] }
 export const inventoryDecoder = (value: unknown): CostumeInventory => {
   const d = object(value);
-  return { items: array(d.items, costumeDecoder), equipped: array(d.equipped, value => {
+  const items = array(d.items, costumeDecoder);
+  // 획득 방식이 없는 이전 API에서는 가격이 저장된 상품만 보유 코스튬에 포함합니다.
+  const purchasedItems = items.filter(item => item.acquireType === 'PURCHASE' || (item.acquireType === undefined && item.priceCoin !== null));
+  return { items, purchasedItems, equipped: array(d.equipped, value => {
     const item = object(value);
     return { category: str(item.category), itemId: str(item.itemId) };
   }) };
