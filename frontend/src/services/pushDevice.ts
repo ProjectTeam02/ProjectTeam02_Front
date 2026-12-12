@@ -1,5 +1,4 @@
 
-import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import * as Device from 'expo-device';
@@ -42,10 +41,10 @@ function deviceDecoder(value: unknown) {
   };
 }
 
-export async function registerAndroidPushDevice(accessToken: string) {
-  if (Platform.OS !== 'android') {
-    throw new Error('현재 안드로이드 기기만 지원합니다.');
-  }
+export async function registerAndroidPushDevice(
+  accessToken: string,
+  options: { requestPermission?: boolean } = {},
+) {
 
   if (!Device.isDevice) {
     throw new Error('갤럭시 실기기에서 테스트해 주세요.');
@@ -58,7 +57,8 @@ export async function registerAndroidPushDevice(accessToken: string) {
 
   const currentPermission = await Notifications.getPermissionsAsync();
 
-  const permission = currentPermission.granted
+const permission =
+  currentPermission.granted || options.requestPermission === false
     ? currentPermission
     : await Notifications.requestPermissionsAsync();
 

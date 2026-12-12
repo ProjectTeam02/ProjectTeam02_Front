@@ -12,7 +12,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 
 import { NotoSansKR_400Regular } from '@expo-google-fonts/noto-sans-kr/400Regular';
@@ -84,15 +83,13 @@ function AuthenticatedScreens() {
       }
 
       // 로그인만으로 권한 팝업을 띄우지 않음
-      const permission =
-        await Notifications.getPermissionsAsync();
-
-      if (!permission.granted || cancelled) {
+      if (cancelled) {
         return;
       }
 
-      // 현재 로그인한 계정의 토큰으로 기기 등록 갱신
-      await registerAndroidPushDevice(accessToken);
+      await registerAndroidPushDevice(accessToken, {
+        requestPermission: false,
+      });
     };
 
     void syncPushDevice().catch(() => {

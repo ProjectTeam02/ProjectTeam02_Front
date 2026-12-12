@@ -1,4 +1,5 @@
 
+import { Platform } from 'react-native';
 import { useState } from 'react';
 
 import Screen from '../../components/ui/Screen';
@@ -52,6 +53,11 @@ export default function NotificationSettingsScreen() {
 
   const registerDevice = async () => {
     if (registering) return;
+
+    if (Platform.OS !== 'android') {
+      setRegistrationError('현재 안드로이드 기기만 지원합니다.');
+      return;
+    }
 
     if (!session?.accessToken) {
       setRegistrationError('로그인 후 기기를 등록해 주세요.');
@@ -122,41 +128,45 @@ export default function NotificationSettingsScreen() {
         </Notice>
       )}
 
-      <Notice>
-        안드로이드 기기에서 아래 버튼을 누르면
-        알림 권한을 확인하고 Expo 푸시 토큰을
-        백엔드에 등록합니다.
-      </Notice>
-
-      <LerenButton
-        title="이 기기 푸시 알림 등록"
-        loading={registering}
-        disabled={registering || !session?.accessToken}
-        onPress={registerDevice}
-      />
-
-      {registration?.notificationPermission &&
-        registration.pushTokenRegistered && (
-          <Notice tone="success">
-            알림 권한을 확인했고, 푸시 토큰을
-            백엔드에 등록했습니다.
+      {Platform.OS === 'android' && (
+        <>
+          <Notice>
+            안드로이드 기기에서 아래 버튼을 누르면
+            알림 권한을 확인하고 Expo 푸시 토큰을
+            백엔드에 등록합니다.
           </Notice>
-        )}
 
-      {registration &&
-        (!registration.notificationPermission ||
-          !registration.pushTokenRegistered) && (
-          <Notice tone="error">
-            기기는 확인했지만 푸시 알림이 활성화되지
-            않았습니다. 알림 권한과 토큰 등록 상태를
-            확인해 주세요.
-          </Notice>
-        )}
+          <LerenButton
+            title="이 기기 푸시 알림 등록"
+            loading={registering}
+            disabled={registering || !session?.accessToken}
+            onPress={registerDevice}
+          />
 
-      {!!registrationError && (
-        <Notice tone="error">
-          기기 등록 실패: {registrationError}
-        </Notice>
+          {registration?.notificationPermission &&
+            registration.pushTokenRegistered && (
+              <Notice tone="success">
+                알림 권한을 확인했고, 푸시 토큰을
+                백엔드에 등록했습니다.
+              </Notice>
+            )}
+
+          {registration &&
+            (!registration.notificationPermission ||
+              !registration.pushTokenRegistered) && (
+              <Notice tone="error">
+                기기는 확인했지만 푸시 알림이 활성화되지
+                않았습니다. 알림 권한과 토큰 등록 상태를
+                확인해 주세요.
+              </Notice>
+            )}
+
+          {!!registrationError && (
+            <Notice tone="error">
+              기기 등록 실패: {registrationError}
+            </Notice>
+          )}
+        </>
       )}
 
       <Unconnected>
