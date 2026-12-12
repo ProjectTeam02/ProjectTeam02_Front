@@ -1,96 +1,35 @@
-/**
- * 4번 페이지의 큰 Leren 로고 초기 화면입니다.
- * 이메일 로그인과 웹·모바일의 실제 카카오 인증을 시작합니다.
- */
-import { useState } from 'react';
+/** Figma 09번 초기 화면입니다. 진입 버튼을 누르면 기존 이메일·카카오 로그인 화면을 엽니다. */
 import { router } from 'expo-router';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import Screen from '../../components/ui/Screen';
-import { Notice } from '../../components/ui/Primitives';
+import { StyleSheet, Text, View } from 'react-native';
 import LerenButton from '../../components/common/LerenButton';
-import LerenInput from '../../components/common/LerenInput';
+import LerenIcon from '../../components/common/LerenIcon';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
-import { useAuth } from '../../context/AuthContext';
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import { AuthTextLink } from './AuthFormUI';
+import { AuthEntryLayout, LerenWordmark, WelcomeScene } from './AuthEntryUI';
 
 export default function WelcomeScreen() {
-  const { signIn, startKakaoSignIn } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [socialBusy, setSocialBusy] = useState(false);
-  const [accountNotice, setAccountNotice] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const ready = EMAIL.test(email.trim()) && password.length > 0;
-
-  // 성공한 서버 응답을 받은 뒤에만 홈을 엽니다. 실패한 입력은 화면에 남겨 다시 시도할 수 있게 합니다.
-  const submit = async () => {
-    if (!ready || busy || socialBusy) return;
-    setBusy(true); setError('');
-    try {
-      await signIn(email.trim(), password);
-      setPassword('');
-      router.replace('/home');
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '로그인하지 못했어요. 다시 시도해 주세요.');
-    } finally { setBusy(false); }
-  };
-
-  // 백엔드가 발급한 카카오 인증 주소로 이동합니다. 준비 실패는 실제 오류로 안내합니다.
-  const social = async () => {
-    if (busy || socialBusy) return;
-    setSocialBusy(true); setError('');
-    try { await startKakaoSignIn(); if (Platform.OS !== 'web') router.replace('/home'); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '카카오 로그인을 시작하지 못했어요.'); }
-    finally { setSocialBusy(false); }
-  };
-
   return (
-    <Screen title="" back={false}>
-      <View style={styles.brand}>
-        <Text style={styles.spark}>✦</Text>
-        <Text style={styles.logo} accessibilityLabel="Leren">Leren</Text>
-        <Text style={styles.tagline}>짧게 배우고 바로 이해하는 경제 RPG</Text>
+    <AuthEntryLayout kind="welcome">
+      <LerenWordmark />
+      <Text accessibilityRole="header" style={styles.title}>{'게임처럼 배우는\n경제 탐험'}</Text>
+      <Text style={styles.description}>{'퀴즈를 풀고 경제 개념을 익히며\n새로운 지역을 열어 보세요.'}</Text>
+      <WelcomeScene />
+      <View style={styles.actions}>
+        <LerenButton title="탐험 시작하기" style={styles.start} textStyle={styles.startLabel}
+          trailingIcon={<LerenIcon name="ChevronRight" size={20} color={COLORS.surface} />}
+          onPress={() => router.push('/login')} />
+        <AuthTextLink prefix="처음 오셨나요?" label="회원가입" underline style={styles.signup}
+          onPress={() => router.push('/signup')} />
       </View>
-      <View style={styles.form}>
-        <Text style={styles.heading}>경제 모험을 이어가볼까요?</Text>
-        <LerenInput label="" placeholder="이메일" value={email} onChangeText={setEmail} keyboardType="email-address" autoComplete="email" error={email.length > 0 && !EMAIL.test(email.trim()) ? '이메일 형식을 확인해 주세요' : ''} />
-        <LerenInput label="" placeholder="비밀번호" value={password} onChangeText={setPassword} secure autoComplete="current-password" />
-        <LerenButton title="로그인" disabled={!ready || busy || socialBusy} loading={busy} onPress={submit} />
-        {!!error && <Notice tone="error">{error}</Notice>}
-        <View style={styles.recoveryLinks}>
-          <Pressable accessibilityRole="button" onPress={() => setAccountNotice(true)} style={styles.textButton}><Text style={styles.mutedLink}>아이디 찾기</Text></Pressable>
-          <Text style={styles.mutedLink}>·</Text>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/reset-password')} style={styles.textButton}><Text style={styles.mutedLink}>비밀번호 재설정</Text></Pressable>
-        </View>
-        {accountNotice && <Notice>아이디는 가입한 이메일이에요. 계정 찾기 기능은 아직 연결하지 않았어요.</Notice>}
-        <Pressable accessibilityRole="button" onPress={() => router.push('/signup')} style={styles.textButton}>
-          <Text style={styles.link}>처음 오셨나요? 회원가입</Text>
-        </Pressable>
-        <Text style={styles.socialLabel}>간편 소셜 로그인</Text>
-        <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || socialBusy, busy: socialBusy }} disabled={busy || socialBusy} onPress={() => { void social(); }} style={styles.kakao}>
-          <Text style={styles.kakaoLabel}>{socialBusy ? '카카오 연결 중…' : '카카오로 시작하기'}</Text>
-        </Pressable>
-      </View>
-      <Text style={styles.footer}>오늘의 경제 지식이 내일의 힘이 돼요.</Text>
-    </Screen>
+    </AuthEntryLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  brand: { alignItems: 'center', gap: 8, paddingTop: 56, paddingBottom: 10 },
-  spark: { ...TYPOGRAPHY.title, color: COLORS.success, textAlign: 'center' },
-  logo: { fontFamily: 'PixelifySans_700Bold', fontSize: 62, lineHeight: 68, color: COLORS.primary, textAlign: 'center' },
-  tagline: { ...TYPOGRAPHY.small, color: COLORS.primary, textAlign: 'center' },
-  form: { width: '100%', padding: 20, gap: 14, borderWidth: 1, borderColor: COLORS.line, borderRadius: 16, backgroundColor: COLORS.surface },
-  heading: { ...TYPOGRAPHY.heading, color: COLORS.ink },
-  textButton: { minHeight: 24, justifyContent: 'center' },
-  recoveryLinks: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  mutedLink: { ...TYPOGRAPHY.small, color: COLORS.muted, textAlign: 'center' },
-  link: { ...TYPOGRAPHY.small, color: COLORS.primary, textAlign: 'center' },
-  socialLabel: { ...TYPOGRAPHY.micro, color: COLORS.muted, textAlign: 'center' },
-  kakao: { minHeight: 48, borderRadius: 12, backgroundColor: '#FEE500', alignItems: 'center', justifyContent: 'center' },
-  kakaoLabel: { ...TYPOGRAPHY.label, color: COLORS.primary, textAlign: 'center' },
-  footer: { ...TYPOGRAPHY.small, color: COLORS.muted, textAlign: 'center', marginTop: 8, marginBottom: 24 },
+  title: { ...TYPOGRAPHY.title, marginTop: 6, marginHorizontal: 24, textAlign: 'center', color: COLORS.ink, fontSize: 32, lineHeight: 39, letterSpacing: -0.8 },
+  description: { ...TYPOGRAPHY.body, marginTop: 10, marginBottom: 8, marginHorizontal: 24, textAlign: 'center', color: '#53657E', lineHeight: 23 },
+  actions: { marginTop: 34, marginHorizontal: 24 },
+  start: { minHeight: 52, borderRadius: 8 },
+  startLabel: { ...TYPOGRAPHY.label, fontSize: 17, lineHeight: 22 },
+  signup: { marginTop: 6 },
 });

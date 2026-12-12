@@ -1,6 +1,7 @@
 /** 빈 결과·장애·권한 오류가 서로 바뀌지 않는지 검사합니다. 실제 자격증명은 사용하지 않습니다. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { uniqueTutorReferences, withoutTutorCitationIds } from '../src/screens/tutor/tutorReferences.ts';
 import { backendRequest, historyDecoder, quizDecoder, dependenciesDecoder, memberDecoder, PATHS, notificationDecoder, planDecoder, deletedDecoder, detailDecoder, answerDecoder, conversationsDecoder } from '../src/services/backend.ts';
 test.beforeEach(() => { process.env.EXPO_PUBLIC_API_URL = 'http://localhost:3000'; });
 test('개념 대화를 다시 열 때 저장된 맥락을 읽고 기존 자유 대화도 허용한다', () => {
@@ -98,4 +99,20 @@ test('튜터 실제 답변·근거를 읽고 깨진 답변은 생성 성공으�
   const assistantMessage = { messageId: 'a', role: 'ASSISTANT', content: '답변', status: 'COMPLETED', sources: [{ documentId: 'document', titleSnapshot: '학습 자료' }] };
   assert.equal(answerDecoder({ userMessage, assistantMessage }).assistantMessage.sources[0].title, '학습 자료');
   assert.throws(() => answerDecoder({ userMessage }), /응답 형식/);
+});
+
+test('튜터 본문에서 내부 문서와 청크 ID만 숨기고 문장 및 직접 표시한 출처는 유지한다', () => {
+  const content = '기회비용의 예입니다. [출처: bok2026-0161/bok2026-0161:13c718f79e35:0]\n\n다음 예를 보세요.\n\n[출처: SUP_R01_X/SUP_R01_X:a0b3a7ee7075:0]';
+  assert.equal(withoutTutorCitationIds(content), '기회비용의 예입니다.\n\n다음 예를 보세요.');
+  const humanReference = '설명 [출처: 한국은행] [출처: https://example.com/materials]';
+  assert.equal(withoutTutorCitationIds(humanReference), humanReference);
+});
+
+test('근거가 여러 청크에서 반복되어도 첫 문서 순서와 이름을 유지한다', () => {
+  const sources = [
+    { documentId: 'one', title: '출처' },
+    { documentId: 'two', title: '기회비용 응용' },
+    { documentId: 'one', title: '기회비용' },
+  ];
+  assert.deepEqual(uniqueTutorReferences(sources), [sources[2], sources[1]]);
 });

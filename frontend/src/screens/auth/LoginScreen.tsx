@@ -1,14 +1,15 @@
 /** 10번 로그인 화면의 재방문·입력·실패 상태와 실제 이메일·카카오 인증을 연결합니다. */
 import { useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { Platform, StyleSheet, Text, View } from 'react-native';
-import Screen from '../../components/ui/Screen';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Notice } from '../../components/ui/Primitives';
 import LerenInput from '../../components/common/LerenInput';
 import LerenButton from '../../components/common/LerenButton';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { InvalidCredentialsError } from '../../services/auth';
-import { AuthIntro, AuthTextLink, authButtonText } from './AuthFormUI';
+import { AuthTextLink } from './AuthFormUI';
+import { AuthEntryLayout, KakaoBubble, LerenWordmark, LoginMage } from './AuthEntryUI';
 
 export interface LoginScreenProps {
   onLogin?: (email: string, password: string) => unknown;
@@ -72,51 +73,71 @@ export default function LoginScreen({
     }
   };
 
-  const title = error?.method === 'kakao' ? '카카오 로그인에 실패했어요'
-    : error ? '로그인하지 못했어요' : username ? `${username}님, 다시 만나서 반가워요` : '다시 만나서 반가워요';
+  const title = username ? `${username}님, 다시 만나서\n반가워요!` : '다시 만나서\n반가워요!';
 
   return (
-    <Screen title="로그인" onBack={onBack}>
-      <AuthIntro title={title} description={error?.message ?? '로그인하고 경제 모험을 이어가세요.'}
-        tone={error ? 'error' : 'info'} icon={error ? 'CircleAlert' : 'LockKeyhole'} />
+    <AuthEntryLayout kind="login">
+      {onBack && <Pressable accessibilityRole="button" accessibilityLabel="뒤로가기" onPress={onBack} style={styles.back}>
+        <Text style={styles.backLabel}>‹</Text>
+      </Pressable>}
+      <LerenWordmark compact />
+      <View style={styles.content}>
+        <View style={styles.greeting}>
+          <Text accessibilityRole="header" style={styles.heading}>{title}</Text>
+          <LoginMage />
+        </View>
+        <Text style={styles.description}>로그인하고 경제 탐험을 이어가세요.</Text>
 
-      <View style={styles.fields}>
-        <LerenInput variant="auth" label="이메일" value={email}
-          onChangeText={value => { setEmail(value); setError(null); }}
-          placeholder="이메일 주소를 입력해 주세요" keyboardType="email-address" autoComplete="email"
-          editable={!pending} error={email.trim() && !validEmail ? '이메일 형식을 확인해 주세요.' : undefined} />
-        <LerenInput variant="auth" label="비밀번호" value={password}
-          onChangeText={value => { setPassword(value); setError(null); }}
-          placeholder="비밀번호를 입력해 주세요" secure revealPassword autoComplete="current-password" editable={!pending} />
+        <View style={styles.fields}>
+          <LerenInput variant="auth" leadingIcon="Mail" label="이메일" value={email}
+            onChangeText={value => { setEmail(value); setError(null); }}
+            placeholder="이메일을 입력해 주세요" keyboardType="email-address" autoComplete="email"
+            editable={!pending} error={email.trim() && !validEmail ? '이메일 형식을 확인해 주세요.' : undefined} />
+          <LerenInput variant="auth" leadingIcon="LockKeyhole" label="비밀번호" value={password}
+            onChangeText={value => { setPassword(value); setError(null); }}
+            placeholder="비밀번호를 입력해 주세요" secure revealPassword autoComplete="current-password" editable={!pending} />
+        </View>
+
+        <AuthTextLink label="비밀번호 재설정" underline style={styles.recovery} disabled={pending}
+          onPress={onResetPassword ?? (() => router.push('/reset-password'))} />
+        <LerenButton title={error?.method === 'email' ? '다시 로그인' : '로그인'} textStyle={styles.buttonLabel}
+          style={[styles.button, styles.login, !valid && !pending && styles.emptyLogin]} disabled={!valid || pending}
+          loading={pendingMethod === 'email'} loadingLabel="로그인 중…" onPress={submit} />
+        {error && <View style={styles.error}><Notice tone="error">{error.message}</Notice></View>}
+
+        <View style={styles.divider}>
+          <View style={styles.line} /><Text style={styles.or}>또는</Text><View style={styles.line} />
+        </View>
+        <LerenButton title="카카오로 시작하기" variant="secondary" textStyle={[styles.buttonLabel, styles.kakaoText]}
+          leadingIcon={<KakaoBubble />} style={[styles.button, styles.kakao, pending && styles.kakaoDisabled]}
+          loading={pendingMethod === 'kakao'} loadingLabel="카카오 연결 중…" disabled={pending} onPress={social} />
+        <AuthTextLink prefix="계정이 없으신가요?" label="회원가입" underline disabled={pending} style={styles.account}
+          onPress={onSignup ?? (() => router.push('/signup'))} />
       </View>
-
-      <AuthTextLink label="비밀번호 찾기" style={styles.recovery} disabled={pending}
-        onPress={onResetPassword ?? (() => router.push('/reset-password'))} />
-      <LerenButton title={error?.method === 'email' ? '다시 로그인' : '로그인'} textStyle={authButtonText}
-        style={styles.login} disabled={!valid || pending} loading={pendingMethod === 'email'}
-        loadingLabel="로그인 중…" onPress={submit} />
-
-      <View style={styles.divider}>
-        <View style={styles.line} /><Text style={styles.or}>또는</Text><View style={styles.line} />
-      </View>
-      <LerenButton title="카카오로 로그인" variant="secondary" textStyle={authButtonText}
-        style={[styles.kakao, pendingMethod === 'email' && styles.kakaoDisabled]}
-        loading={pendingMethod === 'kakao'} loadingLabel="카카오 연결 중…" disabled={pending}
-        onPress={social} />
-      <AuthTextLink prefix="처음이신가요?" label="회원가입" disabled={pending} style={styles.account}
-        onPress={onSignup ?? (() => router.push('/signup'))} />
-    </Screen>
+    </AuthEntryLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  fields: { marginTop: 20, gap: 14 },
-  recovery: { marginTop: 1 },
-  login: { marginTop: 4 },
-  divider: { minHeight: 24, marginTop: 11, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  line: { height: StyleSheet.hairlineWidth, flex: 1, backgroundColor: COLORS.line },
-  or: { ...TYPOGRAPHY.micro, paddingHorizontal: 6, color: '#4C5F7D' },
-  kakao: { marginTop: 10, borderWidth: 0, backgroundColor: '#FEE500' },
+  content: { paddingHorizontal: 24 },
+  back: { position: 'absolute', top: 42, left: 12, zIndex: 1, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  backLabel: { fontSize: 28, color: COLORS.ink },
+  greeting: { flexDirection: 'row', alignItems: 'center', minHeight: 119, marginTop: 16, gap: 4 },
+  heading: { ...TYPOGRAPHY.title, flex: 1, color: COLORS.ink, fontSize: 34, lineHeight: 41, letterSpacing: -0.8 },
+  description: { ...TYPOGRAPHY.body, marginTop: 5, color: '#53657E', fontSize: 15, lineHeight: 28 },
+  fields: { marginTop: 32, gap: 5 },
+  recovery: { marginTop: 4, paddingRight: 0 },
+  button: { minHeight: 52, borderRadius: 8 },
+  login: { marginTop: 8 },
+  // 초기 프레임의 기본 색을 살리면서 입력 전 제출은 기존대로 막습니다.
+  emptyLogin: { backgroundColor: COLORS.primary },
+  buttonLabel: { ...TYPOGRAPHY.label, lineHeight: 23, color: COLORS.surface },
+  error: { marginTop: 8 },
+  divider: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 13 },
+  line: { height: 1, flex: 1, backgroundColor: COLORS.line },
+  or: { ...TYPOGRAPHY.small, fontSize: 13, lineHeight: 18, color: COLORS.muted },
+  kakao: { borderWidth: 0, backgroundColor: '#FEE500' },
+  kakaoText: { color: '#302521' },
   kakaoDisabled: { backgroundColor: COLORS.disabled },
-  account: { marginTop: 16 },
+  account: { marginTop: 8 },
 });

@@ -1,12 +1,13 @@
 /**
  * 공통 실행 버튼. 기본/보조 스타일과 비활성·로딩 표시를 제공하고, 실제 작업은 onPress로 전달받습니다.
  */
-import React from 'react';
+import React, { type ReactNode } from 'react';
 import type { PressableProps, StyleProp, TextStyle, ViewStyle } from 'react-native';
 import {
   Pressable,
   Text,
   ActivityIndicator,
+  View,
   StyleSheet,
 } from 'react-native';
 
@@ -24,6 +25,8 @@ export interface LerenButtonProps {
   disabled?: boolean;
   loading?: boolean;
   loadingLabel?: string;
+  leadingIcon?: ReactNode;
+  trailingIcon?: ReactNode;
   textStyle?: StyleProp<TextStyle>;
   style?: StyleProp<ViewStyle>;
 }
@@ -35,6 +38,8 @@ export default function LerenButton({
   disabled = false,
   loading = false,
   loadingLabel,
+  leadingIcon,
+  trailingIcon,
   textStyle,
   style,
 }: LerenButtonProps) {
@@ -56,18 +61,21 @@ export default function LerenButton({
         styles.button,
         secondary && styles.secondary,
         isDisabled && styles.disabled,
-        loading && !!loadingLabel && styles.loadingRow,
+        ((loading && !!loadingLabel) || (!loading && !!leadingIcon)) && styles.loadingRow,
         style,
       ]}
     >
       {loading && (
         <ActivityIndicator color={secondary && !disabled ? COLORS.primary : COLORS.muted} />
       )}
+      {/* 아이콘은 장식으로 표시하고, 버튼 이름과 클릭 영역은 그대로 사용합니다. */}
+      {!loading && leadingIcon && <View pointerEvents="none" aria-hidden>{leadingIcon}</View>}
       {(!loading || loadingLabel) && (
         <Text style={[styles.text, secondary && styles.secondaryText, isDisabled && styles.disabledText, textStyle]}>
           {loading ? loadingLabel : title}
         </Text>
       )}
+      {!loading && trailingIcon && <View pointerEvents="none" aria-hidden style={styles.trailingIcon}>{trailingIcon}</View>}
     </Pressable>
   );
 }
@@ -84,6 +92,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  trailingIcon: { position: 'absolute', right: 15 },
   loadingRow: { flexDirection: 'row', gap: 8 },
   text: {
     flexShrink: 1,

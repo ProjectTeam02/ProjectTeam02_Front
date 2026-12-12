@@ -29,6 +29,7 @@ export interface LerenInputProps {
   state?: 'default' | 'error';
   secure?: boolean;
   revealPassword?: boolean;
+  leadingIcon?: 'Mail' | 'LockKeyhole';
   variant?: 'default' | 'auth';
   keyboardType?: TextInputProps['keyboardType'];
   editable?: boolean;
@@ -45,6 +46,7 @@ export default function LerenInput({
   state = 'default',
   secure = false,
   revealPassword = false,
+  leadingIcon,
   variant = 'default',
   keyboardType = 'default',
   editable = true,
@@ -66,7 +68,7 @@ export default function LerenInput({
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={isAuth ? '#4C5F7D' : COLORS.muted}
+          placeholderTextColor={isAuth && !leadingIcon ? '#4C5F7D' : COLORS.muted}
           secureTextEntry={secure && !visiblePassword}
           keyboardType={keyboardType}
           autoComplete={autoComplete}
@@ -79,16 +81,21 @@ export default function LerenInput({
           style={[
             styles.input,
             isAuth && styles.authInput,
+            leadingIcon && styles.inputWithIcon,
             canReveal && styles.inputWithToggle,
             isError && styles.errorInput,
             !editable && !isAuth && styles.disabledInput,
           ]}
         />
+        {leadingIcon && <View style={styles.leadingIcon} pointerEvents="none" aria-hidden>
+          <LerenIcon name={leadingIcon} size={19} color={COLORS.muted} strokeWidth={1.55} />
+        </View>}
         {canReveal && (
           <Pressable accessibilityRole="button"
             accessibilityLabel={`${label || '비밀번호'} ${visiblePassword ? '숨기기' : '보기'}`}
             onPress={() => setPasswordVisible(visible => !visible)} style={styles.visibilityButton}>
-            <LerenIcon name={visiblePassword ? 'EyeOff' : 'Eye'} size={22} color="#4C5F7D" />
+            <LerenIcon name={leadingIcon ? (visiblePassword ? 'Eye' : 'EyeOff') : (visiblePassword ? 'EyeOff' : 'Eye')}
+              size={leadingIcon ? 20 : 22} color={leadingIcon ? COLORS.muted : '#4C5F7D'} />
           </Pressable>
         )}
       </View>
@@ -137,6 +144,8 @@ const styles = StyleSheet.create({
   authInput: {
     fontSize: 15, lineHeight: 22,
   },
+  inputWithIcon: { minHeight: 52, paddingLeft: 46, fontSize: 14, lineHeight: 20 },
+  leadingIcon: { position: 'absolute', left: 16 },
   inputWithToggle: { paddingRight: 52 },
   // 입력창 안에서 44pt 영역으로 표시 상태만 바꾸고, 입력값은 그대로 둡니다.
   visibilityButton: {

@@ -33,19 +33,20 @@ export function AuthIntro({ title, description, icon, tone = 'info', busy = fals
 interface AuthTextLinkProps {
   label: string;
   prefix?: string;
+  underline?: boolean;
   onPress: () => void;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
 /** 한 줄 전체를 탭할 수 있게 해서 아래의 작은 링크도 누르기 쉽게 합니다. */
-export function AuthTextLink({ label, prefix, onPress, disabled, style }: AuthTextLinkProps) {
+export function AuthTextLink({ label, prefix, onPress, disabled, style, underline = false }: AuthTextLinkProps) {
   return (
     <Pressable accessibilityRole="link" accessibilityLabel={label} accessibilityState={{ disabled }}
       onPress={onPress} disabled={disabled} style={[styles.link, prefix ? styles.center : styles.end, style]}>
       <Text style={styles.linkLine}>
         {prefix ? <Text style={styles.prefix}>{prefix}{'  '}</Text> : null}
-        <Text style={[styles.linkLabel, disabled && styles.prefix]}>{label}</Text>
+        <Text style={[styles.linkLabel, underline && styles.underline, disabled && styles.prefix]}>{label}</Text>
       </Text>
     </Pressable>
   );
@@ -65,6 +66,7 @@ const styles = StyleSheet.create({
   end: { alignItems: 'flex-end', paddingRight: 2 },
   linkLine: { textAlign: 'center', flexShrink: 1 },
   prefix: { ...TYPOGRAPHY.small, color: '#4C5F7D', fontWeight: '400' },
+  underline: { textDecorationLine: 'underline' },
   linkLabel: { ...TYPOGRAPHY.label, fontSize: 14, lineHeight: 21, color: COLORS.primary },
 });
 
