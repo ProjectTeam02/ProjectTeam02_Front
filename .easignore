@@ -15,6 +15,7 @@ coverage
 .env
 .env.*
 credentials.json
+/frontend/google-services.json
 *.jks
 *.keystore
 *.pem

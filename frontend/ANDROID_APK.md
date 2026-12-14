@@ -12,6 +12,8 @@ EAS의 `apk` 프로필은 JavaScript 번들과 캐릭터 이미지를 포함하�
 
 ## 배포용 APK 만들기
 
+실제 Android 기기에서 원격 알림을 사용하려면 Firebase의 `com.leren.frontend.dev` Android 클라이언트 설정을 EAS 환경의 파일 변수 `GOOGLE_SERVICES_JSON`으로 지정합니다. 로컬 빌드에서는 같은 파일을 `frontend/google-services.json`에 둘 수 있습니다. 파일이 없는 빌드에서는 계정의 알림 시간만 설정할 수 있습니다. 서버 발송용 FCM V1 자격 증명은 팀 EAS 프로젝트에서 관리합니다. [Expo Android 푸시 설정](https://docs.expo.dev/push-notifications/fcm-credentials/)
+
 GitHub에서 내려받은 저장소 루트에서 `frontend/`로 이동합니다. 팀 Expo 계정으로 로그인하면 `app.json`에 연결된 프로젝트를 사용합니다.
 
 ```powershell
@@ -23,7 +25,7 @@ npx.cmd eas-cli@latest build --platform android --profile apk
 
 후속 배포에는 같은 앱 ID와 팀의 기존 Android 서명 키를 사용합니다. 새 APK를 배포할 때 `app.json`의 `expo.android.versionCode`를 올립니다. 빌드 상태가 `Finished`이면 EAS 완료 화면의 APK 링크를 테스터에게 공유합니다. 내부 배포 링크는 기본 설정에서 링크를 가진 사람이 다운로드할 수 있습니다. [Expo APK 빌드](https://docs.expo.dev/build-reference/apk/) · [내부 배포](https://docs.expo.dev/build/internal-distribution/) · [Android 앱 서명](https://developer.android.com/studio/publish/app-signing)
 
-`apk` 프로필은 운영 API 주소와 `EXPO_PUBLIC_AI_REQUESTS_ENABLED=true`를 번들에 넣습니다. 운영 API 주소에는 `/api/v1` 경로를 붙이지 않습니다. 공개 값은 APK에서 읽을 수 있으므로 모델 공급자 키와 서버 인증정보는 서버 환경에서 관리합니다. [Expo 공개 환경변수](https://docs.expo.dev/guides/environment-variables/)
+`apk` 프로필은 운영 API 주소와 생성 도구 설정을 번들에 넣습니다. AI 튜터는 사용자가 질문을 전송하면 기본으로 동작합니다. API 주소에는 서버 origin을 사용하고 모델 공급자 키와 서버 인증정보는 서버에서 관리합니다. [Expo 공개 환경변수](https://docs.expo.dev/guides/environment-variables/)
 
 ### 업로드 파일 확인
 
@@ -56,7 +58,6 @@ Android Studio SDK, JDK와 프로젝트가 요구하는 NDK를 준비합니다. 
 
 ```powershell
 $env:EXPO_PUBLIC_API_URL = 'https://lerenapp.com'
-$env:EXPO_PUBLIC_AI_REQUESTS_ENABLED = 'true'
 if (!(Test-Path android)) { npx.cmd expo prebuild --platform android --no-install }
 Push-Location android
 .\gradlew.bat :app:assembleRelease

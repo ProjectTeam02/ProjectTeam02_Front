@@ -17,6 +17,7 @@ expo-env.d.ts
 *.apk
 *.aab
 /credentials.json
+/google-services.json
 *.p8
 *.p12
 *.key
