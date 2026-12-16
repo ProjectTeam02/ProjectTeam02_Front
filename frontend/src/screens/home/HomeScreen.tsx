@@ -1,18 +1,21 @@
 /** 피그마 20-01~20-05: 학습 상태별 홈 대시보드 */
-import { Pressable, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Text, View } from 'react-native';
 import { router } from 'expo-router';
+import Pressable from '../../components/common/MotionPressable';
+import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
+import { getStageTheme } from '../../constants/stageImages';
 import Screen from '../../components/ui/Screen';
-import { Body, Heading } from '../../components/ui/Primitives';
+import { Heading, LinkRow } from '../../components/ui/Primitives';
+import BottomSheet from '../../components/ui/BottomSheet';
 import { ApiStatus } from '../../components/ui/ApiStatus';
-import LerenButton from '../../components/common/LerenButton';
-import LerenCharacter from '../../components/common/LerenCharacter';
+import { FeaturedCard, GrowthSummary } from './HomeAdventure';
 import LerenIcon from '../../components/common/LerenIcon';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
-import { heroImage } from '../../constants/heroImage';
 import { useBackendProfile } from '../../context/BackendProfileContext';
 import { useLearningQuery } from '../../hooks/useLearningQuery';
 import { PATHS, historyDecoder, monthDecoder } from '../../services/backend';
-import { activeProgressDecoder, LEARNING_PATHS, stagesDecoder, topicsDecoder } from '../../services/learningApi';
+import { activeProgressDecoder, isLearningId, LEARNING_PATHS, stageDetailDecoder, stagesDecoder, topicsDecoder, type StageDetail } from '../../services/learningApi';
 
 function HomeLink({ title, detail, onPress, last = false, icon }: { title: string; detail?: string; onPress: () => void; last?: boolean; icon?: React.ComponentProps<typeof LerenIcon>['name'] }) {
   return <Pressable accessibilityRole="button" onPress={onPress} style={{ minHeight: 44, paddingVertical: 11, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', borderBottomWidth: last ? 0 : 1, borderBottomColor: COLORS.line, gap: 8 }}>
@@ -52,123 +55,160 @@ function SummaryRow({ items }: { items: { value: string; label: string }[] }) {
   </View>;
 }
 
-function FeaturedCard({ eyebrow, title, description, stages, action, onPress }: {
-  eyebrow: string; title: string; description?: string; stages?: { complete: number; total: number }; action: string; onPress: () => void;
-}) {
-  return <View style={{ backgroundColor: COLORS.soft, borderRadius: 14, padding: 16, gap: 8 }}>
-    <Text style={{ ...TYPOGRAPHY.micro, color: COLORS.primary, fontWeight: '700' }}>{eyebrow}</Text>
-    <Text style={{ ...TYPOGRAPHY.title, color: COLORS.ink }}>{title}</Text>
-    {!!description && <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>{description}</Text>}
-    {stages && <>
-      <Text style={{ ...TYPOGRAPHY.micro, color: COLORS.muted }}>지역 진도 {stages.complete} / {stages.total}단계</Text>
-      <View accessible={false} style={{ flexDirection: 'row', gap: 4 }}>
-        {Array.from({ length: stages.total }, (_, index) =>
-          <View key={index} style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: index < stages.complete ? COLORS.primary : '#CAD4E8' }} />)}
-      </View>
-    </>}
-    <LerenButton title={action} onPress={onPress} />
-  </View>;
+function WardrobeShortcut() {
+  return <Pressable accessibilityRole="button" accessibilityLabel="옷장 열기" onPress={() => router.push('/wardrobe')}
+    hitSlop={6} style={{ backgroundColor: COLORS.soft, width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 11 }}>
+    <LerenIcon name="Shirt" />
+  </Pressable>;
+}
+
+/** 한 단계에 개념이 여럿이면 저장된 쪽 번호를 개념 번호로 추정하지 않고 직접 고르게 합니다. */
+function HomeTutorLink({ stage }: { stage: StageDetail | null }) {
+  const [choosing, setChoosing] = useState(false);
+  if (!stage?.concepts.length) {
+    return <HomeLink icon="MessageCircle" title="AI 튜터에게 질문" detail="자유 질문" onPress={() => router.push('/tutor')} />;
+  }
+  const ask = (concept: StageDetail['concepts'][number]) => {
+    setChoosing(false);
+    router.push({ pathname: '/tutor', params: { stageId: stage.stageId, conceptId: concept.conceptId, concept: concept.title } });
+  };
+  const multiple = stage.concepts.length > 1;
+  return <>
+    <HomeLink icon="MessageCircle" title="AI 튜터에게 질문" detail={multiple ? '개념 선택' : '현재 학습 개념'}
+      onPress={() => multiple ? setChoosing(true) : ask(stage.concepts[0])} />
+    <BottomSheet visible={choosing} title="어떤 개념이 궁금한가요?" onClose={() => setChoosing(false)}>
+      {stage.concepts.map(concept => <LinkRow key={concept.conceptId} title={concept.title} onPress={() => ask(concept)} />)}
+    </BottomSheet>
+  </>;
 }
 
 export default function HomeScreen() {
-  const progress = useLearningQuery(LEARNING_PATHS.active, activeProgressDecoder);
-  const resume = progress.data?.[0];
+  // 홈으로 복귀할 때 같은 계정의 직전 카드만 재사용합니다. 단계 ID가 달라지면 새 응답을 기다립니다.
+  const progress = useLearningQuery(LEARNING_PATHS.active, activeProgressDecoder, true);
+  const active = progress.data?.[0];
   const profile = useBackendProfile();
   const p = profile.data;
-  const history = useLearningQuery(PATHS.history + '?page=1&pageSize=1', historyDecoder);
-  const topics = useLearningQuery(LEARNING_PATHS.topics, topicsDecoder);
+  const history = useLearningQuery(PATHS.history + '?page=1&pageSize=1', historyDecoder, true);
+  const topics = useLearningQuery(LEARNING_PATHS.topics, topicsDecoder, true);
   const first = topics.data?.items.find(t => t.topicNo === 1);
-  const topicId = history.data && (history.data.items[0]?.topic?.topicId ?? first?.topicId);
-  const stages = useLearningQuery(topicId ? LEARNING_PATHS.stages(topicId) : null, stagesDecoder);
+  // 최근 완료한 지역과 이어볼 단계의 지역이 다를 수 있습니다. 단계 조회 실패 시에도 다른 지역의 진도를 섞지 않습니다.
+  const recent = history.data?.items[0];
+  // 클리어한 보스에 재도전하면 진도 목록은 비어 있어도 최근 이력에는 진행 중인 응시가 있습니다.
+  // 새 응시를 만들지 않고 이력의 응시 ID를 사용합니다. 다른 수업의 진행 정보는 덮지 않습니다.
+  const bossAttempt = recent?.recordType === 'LEARNING' && recent.status === 'IN_PROGRESS'
+    && recent.stage?.stageType === 'BOSS' && (!active || active.stageId === recent.stage.stageId)
+    && isLearningId(recent.stage.stageId) && isLearningId(recent.recordId) ? recent : undefined;
+  const resume = bossAttempt?.stage
+    ? { stageId: bossAttempt.stage.stageId, title: bossAttempt.stage.title, boss: true, position: 1 }
+    : active;
+  const lookupId = resume?.stageId ?? (!recent?.topic && progress.status === 'success' ? recent?.stage?.stageId : undefined);
+  const activeStage = useLearningQuery(lookupId ? LEARNING_PATHS.stage(lookupId) : null, stageDetailDecoder, true);
+  const topicId = lookupId ? activeStage.data?.topicId
+    : progress.status === 'success' && history.data ? recent?.topic?.topicId ?? first?.topicId : undefined;
+  const stages = useLearningQuery(topicId ? LEARNING_PATHS.stages(topicId) : null, stagesDecoder, true);
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
   const month = parts.find(v => v.type === 'year')?.value + '-' + parts.find(v => v.type === 'month')?.value;
-  const calendar = useLearningQuery(PATHS.calendar + '?month=' + month, monthDecoder);
+  const calendar = useLearningQuery(PATHS.calendar + '?month=' + month, monthDecoder, true);
   const items = [...(stages.data?.items ?? [])].sort((a, b) => a.stageNo - b.stageNo);
   const next = items.find(s => s.isUnlocked && s.progressStatus !== 'PASSED');
   const done = items.filter(s => s.progressStatus === 'PASSED').length;
   const today = month + '-' + parts.find(v => v.type === 'day')?.value;
   const daily = calendar.data?.days.find(day => day.date === today);
   const continuing = next?.progressStatus === 'IN_PROGRESS';
+  const continuingStage = useLearningQuery(!resume && continuing ? LEARNING_PATHS.stage(next.stageId) : null, stageDetailDecoder, true);
+  const currentStage = resume ? activeStage : continuingStage;
+  const resumeBoss = currentStage.data ? currentStage.data.stageType === 'BOSS' : resume?.boss ?? next?.stageType === 'BOSS';
   const firstLesson = !resume && !continuing && p?.completedStageCount === 0 && history.data?.total === 0;
   const completedToday = daily?.hasCompletedLearning === true;
-  const portrait = heroImage(p?.characterClass);
   const allStagesDone = items.length > 0 && done === items.length;
   const hasActiveLearning = !!resume || continuing;
-  const view = firstLesson ? 'first' : hasActiveLearning ? 'resume' : completedToday ? 'completed' : allStagesDone ? 'review' : 'default';
+  // 학습 대상이 확인되기 전에는 임의로 첫 단계를 열지 않습니다. 달력과 회원 조회는 수업을 막지 않습니다.
+  const waiting = progress.status === 'loading' || currentStage.status === 'loading' || activeStage.status === 'loading'
+    || (!resume && (history.status === 'loading' || stages.status === 'loading' || (!topicId && topics.status === 'loading')));
+  const missingProgress = progress.status === 'error' || (!resume && (activeStage.status === 'error' || history.status === 'error'
+    || stages.status === 'error' || (!topicId && topics.status === 'error')));
+  const view = waiting || missingProgress ? 'pending' : firstLesson ? 'first' : hasActiveLearning ? 'resume'
+    : completedToday ? 'completed' : allStagesDone ? 'review' : 'default';
 
+  // 방금 완료한 단계를 다시 여는 일을 막되 달력 갱신이나 바로가기 이용은 서로 기다리지 않습니다.
+  const updatingNext = progress.refreshing || (!!bossAttempt && history.refreshing)
+    || (!resume && (history.refreshing || stages.refreshing));
   const openNext = () => {
+    if (updatingNext) return;
+    if (bossAttempt?.stage) {
+      router.push({ pathname: '/quiz', params: { stageId: bossAttempt.stage.stageId, attemptId: bossAttempt.recordId, kind: 'boss' } });
+      return;
+    }
     if (resume) {
-      router.push({ pathname: resume.boss ? '/quiz' : '/lesson', params: { stageId: resume.stageId } });
+      router.push({ pathname: resumeBoss ? '/quiz' : '/lesson', params: { stageId: resume.stageId } });
       return;
     }
     if (next) {
-      router.push({ pathname: '/lesson', params: { stageId: next.stageId } });
+      router.push({ pathname: continuing && resumeBoss ? '/quiz' : '/lesson', params: { stageId: next.stageId } });
       return;
     }
     router.push('/explore');
   };
 
-  const nextTitle = resume?.title ?? next?.title ?? '경제 대륙 지도';
-  const topicTitle = stages.data?.topic.title ?? '경제 기초';
-  const stageProgress = items.length > 0 ? { complete: done, total: items.length } : undefined;
-  const headerPortrait = portrait && <View style={{ borderRadius: 8, backgroundColor: COLORS.soft, padding: 2 }}>
-    <LerenCharacter source={portrait} size={28} accessibilityLabel={p?.characterClass?.name} />
-  </View>;
+  const nextTitle = currentStage.data?.title ?? resume?.title ?? (resume ? '이어서 학습하기' : next?.title ?? '경제 대륙 지도');
+  // 지역 주제와 실제 발판을 하나의 기준으로 묶어 배경·단계명·진도 막대가 함께 바뀌게 합니다.
+  const topic = stages.data?.topic ?? topics.data?.items.find(item => item.topicId === topicId);
+  const theme = topic && getStageTheme(topic.topicNo);
+  const topicTitle = topic?.title ?? '경제 탐험';
+  const locationName = theme?.title ?? topicTitle;
+  const focusId = resume?.stageId ?? (view === 'completed' ? recent?.stage?.stageId : next?.stageId);
+  const player = items.find(item => item.stageId === focusId) ?? (!resume ? next ?? items.filter(item => item.progressStatus === 'PASSED').at(-1) : undefined);
+  const place = { topicNo: topic?.topicNo, items, playerId: player?.stageId, complete: done };
+  const caption = !player || !topic ? locationName : `${locationName}  ·  ${topic.topicNo}-${player.stageNo}`;
 
-  return <Screen title="홈" back={false} tabs right={headerPortrait}>
-    {p && <View style={{ gap: 3 }}>
-          <Heading>{view === 'first' ? `반가워요, ${p.nickname}님` : view === 'resume' ? '이어서 학습해요' : view === 'completed' ? '오늘 목표 달성!' : view === 'review' ? '오늘의 복습' : `${p.nickname}님의 학습 홈`}</Heading>
-          <Body muted>{view === 'first' ? '첫 번째 탐험을 시작해 보세요.' : view === 'resume' ? '마지막으로 공부한 위치부터 이어가요.' : view === 'completed' ? '오늘의 학습을 마쳤어요.' : view === 'review' ? '오답과 헷갈린 개념을 다시 확인해요.' : `${p.characterClass?.name ?? '모험가'} Lv.${p.level ?? '—'} · 경제 Lv.${p.economyLevel ?? '—'}`}</Body>
+  return <Screen title="홈" back={false} tabs right={<WardrobeShortcut />}>
+    <ApiStatus resource={profile} label="내 정보" />
+    {p && <View style={{ gap: 5 }}>
+      <Heading>{view === 'completed' ? '오늘 목표 달성!' : view === 'review' ? '오늘의 복습' : `반가워요, ${p.nickname}님`}</Heading>
+      <GrowthSummary place={place} />
     </View>}
 
+    {waiting && <LoadingSkeleton label="학습 진도를 불러오고 있어요." />}
+    {progress.status === 'error' && <ApiStatus resource={progress} label="진행 중인 학습" />}
+    {!resume && activeStage.status === 'error' && <ApiStatus resource={activeStage} label="최근 학습 지역" />}
+    {currentStage.status === 'error' && <ApiStatus resource={currentStage} label="진행 중인 단계 정보" />}
+    {history.status === 'error' && <ApiStatus resource={history} label="최근 학습" />}
+    {topics.status === 'error' && <ApiStatus resource={topics} label="경제 대륙" />}
+    {stages.status === 'error' && <ApiStatus resource={stages} label="지역 진도" />}
+
     {view === 'first' && <>
-      <FeaturedCard eyebrow={`첫 수업 · ${topicTitle}`} title={next?.title ?? '경제 탐험 시작하기'} description="짧은 지식과 퀴즈를 풀고 성장해요." action="첫 학습 시작하기" onPress={openNext} />
-      <HomeSection title="첫 학습은 이렇게 진행돼요">
-        <View style={{ borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, paddingHorizontal: 12 }}>
-          {[
-            ['1', '개념 읽기', '생활 속 예시로 이해해요'],
-            ['2', '퀴즈 풀기', '새 문제로 개념을 확인해요'],
-            ['3', '결과 확인', '보상과 다음 단계를 확인해요'],
-          ].map(([number, title, detail], i) => <View key={number} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, borderBottomWidth: i === 2 ? 0 : 1, borderBottomColor: COLORS.line }}>
-            <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: COLORS.soft, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ ...TYPOGRAPHY.micro, color: COLORS.primary, fontWeight: '700' }}>{number}</Text>
-            </View>
-            <Text style={{ ...TYPOGRAPHY.label, color: COLORS.ink, flex: 1 }}>{title}</Text>
-            <Text style={{ ...TYPOGRAPHY.micro, color: COLORS.muted }}>{detail}</Text>
-          </View>)}
-        </View>
-      </HomeSection>
+      <FeaturedCard place={place} eyebrow={caption} title={next?.title ?? '경제 탐험 시작하기'} description="짧은 지식과 퀴즈를 풀고 성장해요." action="첫 학습 시작하기" onPress={openNext} updating={updatingNext} />
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 4, paddingVertical: 6, alignItems: 'center' }}>
+        {(['개념 읽기', '퀴즈 전투', '보상 획득'] as const).map((label, i) => <View key={label} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+          {i > 0 && <LerenIcon name="ChevronRight" color={COLORS.muted} size={14} />}
+          <Text style={{ ...TYPOGRAPHY.small, flex: 1, color: COLORS.ink, textAlign: 'center' }}>{label}</Text>
+        </View>)}
+      </View>
       <HomeSection title="미리 둘러보기">
         <HomeLinks>
-          <HomeLink title="전체 탐험 지도" detail="9개 지역" onPress={() => router.push('/explore')} />
-          <HomeLink title="내 캐릭터" detail="직업과 코스튬" onPress={() => router.push('/wardrobe')} />
+          <HomeLink icon="Map" title="전체 탐험 지도" detail="9개 지역" onPress={() => router.push('/explore')} />
+          <HomeLink icon="Shirt" title="내 캐릭터" last detail="직업과 코스튬" onPress={() => router.push('/wardrobe')} />
         </HomeLinks>
       </HomeSection>
     </>}
 
     {view === 'resume' && <>
-      <FeaturedCard eyebrow={`${topicTitle} · 진행 중인 학습`} title={nextTitle} description={resume && !resume.boss ? `마지막으로 본 ${resume.position}쪽` : '마지막으로 공부한 곳부터 이어가요.'} stages={stageProgress} action={resume?.boss ? '보스 전투 이어가기' : '학습 이어보기'} onPress={openNext} />
-      <HomeSection title="앞에서 배운 내용">
-        <View style={{ borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 14, gap: 5 }}>
-          <Text style={{ ...TYPOGRAPHY.label, color: COLORS.ink }}>{topicTitle}</Text>
-          <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>이어서 학습하며 앞에서 배운 개념을 확인해요.</Text>
-        </View>
-      </HomeSection>
+      <FeaturedCard place={place} eyebrow={caption} title={nextTitle} description={resume && !resumeBoss ? `마지막으로 본 ${resume.position}쪽` : '마지막으로 공부한 곳부터 이어가요.'} action={resumeBoss ? '보스 전투 이어가기' : '학습 이어보기'} onPress={openNext} updating={updatingNext} />
       <HomeSection title="학습 도구">
         <HomeLinks>
-          <HomeLink title="개념 처음부터 보기" detail="탐험 지도" onPress={() => router.push('/explore')} />
-          <HomeLink title="AI 튜터에게 질문" detail="현재 학습 개념" onPress={() => router.push('/tutor')} />
-          <HomeLink title="다른 단계 둘러보기" detail={topicTitle} last onPress={() => router.push('/explore')} />
+          <HomeLink icon="Map" title="전체 탐험 지도" detail="9개 지역" onPress={() => router.push('/explore')} />
+          <HomeTutorLink stage={currentStage.data} />
+          {topicId && <HomeLink icon="Flag" title="다른 단계 둘러보기" detail={topicTitle} last onPress={() => router.push({ pathname: '/steps', params: { topicId } })} />}
         </HomeLinks>
       </HomeSection>
     </>}
 
     {view === 'completed' && <>
-      <FeaturedCard eyebrow="오늘의 목표" title={`${daily?.completedCount ?? 0}건 학습 완료`} description="오늘도 경제 탐험을 진행했어요." action="오늘의 학습 기록 보기" onPress={() => router.push('/calendar')} />
+      <FeaturedCard place={place} eyebrow={caption} title={`${daily?.completedCount ?? 0}건 학습 완료`} description="오늘도 경제 탐험을 진행했어요." action="오늘의 학습 기록 보기" onPress={() => router.push('/calendar')} />
       <HomeSection title="오늘의 학습 결과">
         <SummaryRow items={[
           { value: `${daily?.completedCount ?? 0}건`, label: '완료 학습' },
-          { value: `${p?.completedStageCount ?? 0}단계`, label: '누적 완료' },
+          { value: p ? `${p.completedStageCount}단계` : '—', label: '누적 완료' },
           { value: `${calendar.data?.streakDays ?? 0}일`, label: '연속 학습' },
         ]} />
       </HomeSection>
@@ -182,7 +222,7 @@ export default function HomeScreen() {
     </>}
 
     {view === 'review' && <>
-      <FeaturedCard eyebrow="경제 기초" title="놓친 개념을 다시 만나봐요" description="틀린 문제와 헷갈린 개념 다시 확인하기" action="복습하기" onPress={() => router.push('/review')} />
+      <FeaturedCard place={place} eyebrow={locationName} title="놓친 개념을 다시 만나봐요" description="틀린 문제와 헷갈린 개념 다시 확인하기" action="복습하기" onPress={() => router.push('/review')} />
       <HomeSection title="복습 노트와 학습">
         <HomeLinks>
           <HomeLink title="전체 복습 노트" detail="전체 목록" onPress={() => router.push('/review')} />
@@ -192,8 +232,8 @@ export default function HomeScreen() {
       </HomeSection>
     </>}
 
-    {view === 'default' && <>
-      <FeaturedCard eyebrow={`다음 학습 · ${topicTitle}`} title={nextTitle} stages={stageProgress} action={next ? '다음 학습 시작하기' : '탐험 지도 열기'} onPress={openNext} />
+    {(view === 'default' || view === 'pending') && <>
+      {view === 'default' && <FeaturedCard place={place} eyebrow={caption} title={nextTitle} action={next ? '다음 학습 시작하기' : '탐험 지도 열기'} onPress={openNext} updating={updatingNext} />}
       <HomeSection title="오늘의 현황">
         <SummaryRow items={[
           { value: calendar.data ? `${calendar.data.streakDays}일` : '—', label: '연속 학습' },
@@ -205,15 +245,11 @@ export default function HomeScreen() {
         <HomeLinks>
           <HomeLink title="오늘의 복습" detail="복습 노트 보기" onPress={() => router.push('/review')} />
           <HomeLink title="학습 달력" detail="이번 달 기록" onPress={() => router.push('/calendar')} />
-          <HomeLink title="전체 탐험 지도" detail="9개 지역" last onPress={() => router.push('/explore')} />
+          <HomeLink icon="Map" title="전체 탐험 지도" detail="9개 지역" last onPress={() => router.push('/explore')} />
         </HomeLinks>
       </HomeSection>
     </>}
 
-    <ApiStatus resource={profile} label="내 정보" />
-    {history.status === 'error' && <ApiStatus resource={history} label="최근 학습" />}
-    {topics.status === 'error' && <ApiStatus resource={topics} label="경제 대륙" />}
-    {stages.status === 'error' && <ApiStatus resource={stages} label="지역 진도" />}
     {calendar.status === 'error' && <ApiStatus resource={calendar} label="연속 학습" />}
   </Screen>;
 }

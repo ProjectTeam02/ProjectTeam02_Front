@@ -2,8 +2,10 @@
 import { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import Pressable from '../../components/common/MotionPressable';
 import Screen from '../../components/ui/Screen';
+import { returnToTab } from '../../components/ui/NavigationMotion';
 import { Body, Empty, Heading, Notice, Progress } from '../../components/ui/Primitives';
 import { ApiStatus } from '../../components/ui/ApiStatus';
 import LerenButton from '../../components/common/LerenButton';
@@ -14,14 +16,14 @@ import {
   canOpenStage, getStagePages, getStageProgress, getStageState, stagePage, stageStatusColor, stageTitle,
 } from '../../constants/regionStageLayout';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
-import { getCostumeImage } from '../../constants/costumeImages';
-import { heroImage } from '../../constants/heroImage';
+import { getPlayerAppearance } from '../../constants/playerAppearance';
 import { useBackendProfile } from '../../context/BackendProfileContext';
 import { useLearningQuery } from '../../hooks/useLearningQuery';
 import { isLearningId, LEARNING_PATHS, stagesDecoder, type Stage } from '../../services/learningApi';
 
 function returnToMap() {
-  router.dismissTo('/explore');
+  // 단계 진입 경로와 상관없이 탐험 탭의 같은 복귀 규칙을 사용합니다.
+  returnToTab('/explore');
 }
 
 const stateText = { locked: '잠김', available: '도전 가능', inProgress: '이어서 학습', passed: '완료 · 다시 보기' } as const;
@@ -43,10 +45,7 @@ export default function StageStepsScreen() {
   const boss = items.find(stage => stage.stageType === 'BOSS');
 
   // 마이페이지와 같은 회원 정보로 착용 중인 코스튬 또는 현재 직업의 캐릭터를 표시합니다.
-  const outfit = profile?.equippedCostumes.find(costume => costume.name);
-  const outfitImage = getCostumeImage('', outfit?.name ?? undefined);
-  const playerImage = outfitImage ?? heroImage(profile?.characterClass);
-  const playerName = outfitImage ? outfit?.name : profile?.characterClass?.name;
+  const { hero: playerImage, name: playerName } = getPlayerAppearance(profile);
 
   // 진행도 재조회로 해금된 단계의 안내는 닫고, 이전 단계의 이름을 표시합니다.
   const lockedStage = lockedStageId ? items.find(stage => stage.stageId === lockedStageId && !canOpenStage(stage)) : undefined;
@@ -72,6 +71,7 @@ export default function StageStepsScreen() {
     if (topic) setSelection({ topicId: topic.topicId, playerStageId: player?.stageId, page: value });
   };
 
+  // 홈의 ‘다른 단계 둘러보기’와 탐험 지도에서 진입한 경우 각각 들어온 화면으로 복귀합니다.
   if (!isLearningId(topicId)) return <Screen title="학습 단계" tabs><Empty title="학습 주제를 선택해 주세요" action="경제 탐험 보기" onPress={returnToMap} /></Screen>;
 
   const nextTitle = next ? stageTitle(next, theme?.bossTitle) : '';
@@ -111,7 +111,7 @@ export default function StageStepsScreen() {
 
   const headerIcon = !illustrated && topic && (topic.topicNo === 1 ? economyLandmark : theme?.icon);
   return <Screen title={illustrated ? '경제 대륙 지도' : topic?.title ?? '학습 단계'} illustratedStage={illustrated}
-    tabs back onBack={returnToMap} right={headerIcon ? <Image source={headerIcon} style={s.headerIcon} accessible={false} /> : undefined}
+    tabs back right={headerIcon ? <Image source={headerIcon} style={s.headerIcon} accessible={false} /> : undefined}
     footer={illustrated ? action : undefined}>
     {(stages.status !== 'success' || !items.length) && <ApiStatus resource={stages} label="학습 단계" empty={items.length === 0} />}
     {topic && items.length > 0 && <>
