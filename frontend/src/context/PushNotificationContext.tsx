@@ -13,6 +13,7 @@ import type { DevicePushToken } from 'expo-notifications';
 import { useAuth } from './AuthContext';
 import {
   activatePushSession,
+  cancelPendingPushPermission,
   deactivatePushSession,
   remotePushUnavailableReason,
   syncPushDevice,
@@ -30,6 +31,7 @@ type PushContextValue = {
   error: string;
   refresh: () => Promise<PushRegistration | null>;
   requestPermission: () => Promise<PushRegistration | null>;
+  cancelPendingPermission: () => void;
 };
 
 const PushContext = createContext<PushContextValue | null>(null);
@@ -197,6 +199,10 @@ export function PushNotificationProvider({
         error,
         refresh: () => sync(),
         requestPermission: () => sync(true),
+        cancelPendingPermission: () => {
+          // 로그아웃 직전 저장한 응답으로 다음 계정의 권한 요청을 취소하지 않습니다.
+          if (mounted.current && accessToken && supported) cancelPendingPushPermission();
+        },
       }}
     >
       {children}

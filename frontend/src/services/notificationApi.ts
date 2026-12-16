@@ -1,4 +1,4 @@
-/** OS 알림 권한과 Expo 푸시 토큰을 기존 기기 등록 API에 동기화합니다. */
+/** OS 알림 권한과 Android 학습 알림 채널 상태에 맞춰 서버의 기기별 Expo 푸시 토큰을 갱신합니다. */
 import { Platform } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Device from 'expo-device';
@@ -50,10 +50,16 @@ const deviceDecoder = (value: unknown) => {
 // 세션 세대가 바뀌면 이전 권한/토큰 조회가 뒤늦게 완료되어도 등록하지 않습니다.
 let activeToken: string | null = null;
 let generation = 0;
+let permissionRequestVersion = 0;
 let queue: Promise<unknown> = Promise.resolve();
 let activeWrite: Promise<unknown> | null = null;
 let nativePushStopped = false;
 let nativeStop: Promise<void> | null = null;
+
+/** 전체 끄기 저장 전에 예약한 권한 창만 무효화합니다. 세션과 기기 등록 대기열은 유지합니다. */
+export function cancelPendingPushPermission(): void {
+  permissionRequestVersion += 1;
+}
 
 export function activatePushSession(accessToken: string): void {
   if (activeToken === accessToken) return;
@@ -120,7 +126,7 @@ function withTimeout<T>(task: Promise<T>, milliseconds: number): Promise<T> {
 
 async function registerDevice(
   accessToken: string,
-  requestPermission: boolean,
+  requestVersion: number | null,
   isCurrent: () => boolean,
   onPermission: (permission: PushPermission) => void,
   devicePushToken?: DevicePushToken,
@@ -130,10 +136,13 @@ async function registerDevice(
   if (!isCurrent()) return null;
 
   // Android 13 이상에서는 권한 요청 전에 알림 채널을 준비합니다.
+  let channelBlocked = false;
   if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('default', {
+    const channel = await Notifications.setNotificationChannelAsync('default', {
       name: '학습 알림', importance: Notifications.AndroidImportance.HIGH, sound: 'default',
     });
+    // OS가 돌려준 실제 채널 설정을 매번 확인합니다. 채널 미지원 기기(null)는 앱 권한만 적용합니다.
+    channelBlocked = channel?.importance === Notifications.AndroidImportance.NONE;
   }
   if (!isCurrent()) return null;
 
@@ -141,11 +150,15 @@ async function registerDevice(
     permission.granted || permission.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
   let permission = await Notifications.getPermissionsAsync();
   if (!isCurrent()) return null;
-  if (requestPermission && !granted(permission) && permission.canAskAgain) {
+  // 권한 조회 도중에도 전체 끄기가 저장될 수 있어 시스템 창을 열기 직전에 확인합니다.
+  if (!channelBlocked && requestVersion === permissionRequestVersion && !granted(permission) && permission.canAskAgain) {
     permission = await Notifications.requestPermissionsAsync();
   }
   if (!isCurrent()) return null;
-  const permissionState = { granted: granted(permission), canAskAgain: permission.canAskAgain };
+  // 개별 채널은 앱 권한 팝업으로 복구할 수 없으므로 기기 설정으로 안내하고 기존 토큰을 비웁니다.
+  const permissionState = channelBlocked
+    ? { granted: false, canAskAgain: false }
+    : { granted: granted(permission), canAskAgain: permission.canAskAgain };
   onPermission(permissionState);
   const deviceUuid = await getDeviceUuid();
   if (!isCurrent()) return null;
@@ -208,7 +221,9 @@ export function syncPushDevice(
 ): Promise<PushRegistration | null> {
   const captured = generation;
   const isCurrent = () => activeToken === accessToken && generation === captured;
-  const task = queue.then(() => registerDevice(accessToken, requestPermission, isCurrent, onPermission, devicePushToken));
+  // 요청을 등록한 시점의 버전을 보관합니다. 자동 동기화는 항상 권한 창을 생략합니다.
+  const requestVersion = requestPermission ? permissionRequestVersion : null;
+  const task = queue.then(() => registerDevice(accessToken, requestVersion, isCurrent, onPermission, devicePushToken));
   queue = task.catch(() => undefined);
   return task;
 }
