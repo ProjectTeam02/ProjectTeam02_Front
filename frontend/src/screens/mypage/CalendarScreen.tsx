@@ -17,7 +17,7 @@ import { useLearningQuery } from '../../hooks/useLearningQuery';
 import { useAuth } from '../../context/AuthContext';
 import { BackendError, PATHS, monthDecoder, planDecoder, deletedDecoder } from '../../services/backend';
 import { calendarDayDecoder, createCalendarPlan, type CalendarPlan, type PlanConfirmation } from '../../services/calendarApi';
-import { LEARNING_PATHS, topicsDecoder, stagesDecoder } from '../../services/learningApi';
+import { LEARNING_PATHS, topicsDecoder, stagesDecoder, type Topic } from '../../services/learningApi';
 import { selectCalendarStage } from '../../services/calendarTargets';
 import { dateLabel, goalValid, previewDates, seoulToday, validDate } from '../../services/calendarUtils';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
@@ -71,17 +71,18 @@ export default function CalendarScreen() {
   // 편집 중 날짜를 바꾸더라도 삭제 안내와 변경 비교에는 원래 일정을 사용합니다.
   const openForm=(p?:CalendarPlan)=>{
     setNotice(null);clearErrors();setConfirmDelete(false);
-    const target=p?.topic&&(p.stageId||p.conceptId)?{topicId:p.topic.topicId,stageId:p.stageId,conceptId:p.conceptId,label:[p.topic.title,p.stage?.title??p.concept?.title].filter(Boolean).join(' · ')}:null;
-    const initial:Draft={id:p?.planId??null,date:p?.scheduledDate??date,goal:p?.goal??'',planType:p?.planType==='REVIEW'?'REVIEW':'NEW_LEARNING',topicId:target?.topicId??null,target};
+    const target=p?.topic&&(p.stageId||p.conceptId)?{topicId:p.topic.topicId,stageId:p.stageId,conceptId:p.conceptId,label:p.stage?.title??p.concept?.title??'기존 학습 대상'}:null;
+    const initial:Draft={id:p?.planId??null,date:p?.scheduledDate??date,goal:p?.goal??'',planType:p?.planType==='REVIEW'?'REVIEW':'NEW_LEARNING',topicId:p?.topic?.topicId??null,topicTitle:p?.topic?.title??'',target};
     setOriginal(initial);
     setDraft(initial);
   };
   const updateDraft=(d:Draft)=>{if(!busy){setDraft(d);clearErrors();}};
-  const chooseTopic=(id:string)=>{if(draft&&!busy&&draft.topicId!==id)updateDraft({...draft,topicId:id,target:null});};
+  // 다른 주제로 바꿀 때만 이전 단계를 해제하고, 같은 주제를 다시 누르면 선택을 유지한다.
+  const chooseTopic=({topicId,title}:Topic)=>{if(draft&&draft.topicId!==topicId)updateDraft({...draft,topicId,topicTitle:title,target:null});};
   const chooseStage=(id:string)=>{
     if(!draft?.topicId||busy)return;
     const target=selectCalendarStage(draft.topicId,id,stages.data);
-    if(target)updateDraft({...draft,target:{...target,label:`${stages.data!.topic.title} · ${target.label}`}});
+    if(target)updateDraft({...draft,target});
   };
   const cancel=()=>{if(!busy){setDraft(null);setConfirmDelete(false);setCreateExpired(false);clearErrors();}};
   // 입력 전에는 바로 돌아가고 변경 사항이 있을 때만 실수로 사라지지 않게 확인합니다.

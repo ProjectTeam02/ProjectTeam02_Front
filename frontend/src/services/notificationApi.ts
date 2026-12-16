@@ -14,8 +14,10 @@ export type PushPermission = { granted: boolean; canAskAgain: boolean };
 export type PushRegistration = PushPermission & { registered: boolean };
 
 export function remotePushUnavailableReason(): string | null {
-  if ((Platform.OS !== 'ios' && Platform.OS !== 'android') || !Device.isDevice ||
-      Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return '설치된 모바일 앱과 실제 기기가 필요해요.';
+  if (Platform.OS !== 'ios' && Platform.OS !== 'android') return '웹에서는 설정만 저장돼요. 설치한 앱에서 알림을 허용해 주세요.';
+  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return 'Expo Go에서는 푸시를 받을 수 없어요. 설치한 Leren 앱을 이용해 주세요.';
+  // Google Play 서비스가 있는 Android 에뮬레이터는 실제 토큰 발급 결과로 수신 가능 여부를 확인합니다.
+  if (Platform.OS === 'ios' && !Device.isDevice) return 'iOS에서는 실제 기기에 설치한 앱을 이용해 주세요.';
   if (Platform.OS === 'android' && Constants.expoConfig?.extra?.androidPushConfigured !== true) {
     return '이 Android 빌드에는 푸시 알림 설정이 포함되지 않았어요.';
   }
@@ -177,8 +179,16 @@ async function registerDevice(
       if (nativePushStopped) await stopExpiredSessionPush();
       return token;
     });
-    const result = await withTimeout(tokenRequest, 20000);
-    pushToken = result.data;
+    try {
+      const result = await withTimeout(tokenRequest, 20000);
+      if (!result.data?.trim()) throw new Error('푸시 토큰을 받지 못했어요.');
+      pushToken = result.data;
+    } catch (error) {
+      if (Platform.OS === 'android' && !Device.isDevice) {
+        throw new Error('푸시 토큰을 받지 못했어요. 에뮬레이터의 Google Play 서비스와 인터넷 연결을 확인해 주세요.');
+      }
+      throw error;
+    }
   }
   if (!isCurrent()) return null;
   // 이전 세션이 시작한 PUT과 겹치지 않게 한 뒤 세션을 다시 확인합니다.

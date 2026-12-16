@@ -23,6 +23,9 @@ import { COLORS, LAYOUT, TYPOGRAPHY } from '../../constants/theme';
 import { conceptDecoder, LEARNING_PATHS } from '../../services/learningApi';
 import { BackendError } from '../../services/backend';
 import { loadAttemptItems, recoverReviewAnswer, REVIEW, reviewAttempt, type PendingReviewAnswer, type ReviewAttempt, type ReviewItem } from '../../services/reviewApi';
+import ReserveGenerationPanel from './ReserveGenerationPanel';
+import useReserveProgress from './useReserveProgress';
+import { continueReserve, hasNextReserve, reservePosition, reviewTotals, type Continuation, type ReviewTotals } from './reserveSession';
 
 // 응시 ID와 원문 ID는 별개다. 목록에 돌아올 때는 북마크로 바뀌지 않는 복습 항목 ID를 우선한다.
 type ReviewSource = { originalId?: string; itemId?: string; stageId?: string };
@@ -65,11 +68,29 @@ function ReviewStep({ title, step, children, footer }: { title: string; step: st
 }
 
 export default function ReviewMissionScreen({ attemptId, ...source }: ReviewSource & { attemptId: string }) {
-  const resource = useBackend(REVIEW.attempt(attemptId), reviewAttempt);
+  // 유사 문항은 한 문제마다 별도 응시다. 같은 화면에서 이어갈 때만 시작 응답과 이전 점수를 넘긴다.
+  const [series, setSeries] = useState<Continuation | null>(null);
+  const carried = series?.attempt.attemptId === attemptId ? series : null;
+  const advance = (next: Continuation) => {
+    setSeries(next);
+    router.setParams({ attemptId: next.attempt.attemptId });
+  };
+  return <ReviewRound key={attemptId} attemptId={attemptId} carried={carried} advance={advance} {...source} />;
+}
+
+function ReviewRound({ attemptId, carried, advance, ...source }: ReviewSource & {
+  attemptId: string; carried: Continuation | null; advance: (next: Continuation) => void;
+}) {
+  // 경로가 갱신되기 전에 다음 응시가 도착해도 기존 해설을 다시 조회하거나 지우지 않는다.
+  const [started, setStarted] = useState(carried?.attempt);
+  const [previous] = useState(carried?.previous);
+  const resource = useBackend(started ? null : REVIEW.attempt(attemptId), reviewAttempt);
+  const initial = started ?? resource.data;
   // 재조회 동안 Mission이 내려가도 직전 제출 ID는 해당 응시 화면에 남긴다.
   const [pending, setPending] = useState<PendingReviewAnswer | null>(null);
-  if (resource.data && resource.data.status !== 'ABANDONED') {
-    return <Mission key={resource.data.attemptId} initial={resource.data} reload={resource.reload}
+  if (initial && initial.status !== 'ABANDONED') {
+    return <Mission key={initial.attemptId} initial={initial} reload={() => { setStarted(undefined); resource.reload(); }}
+      advance={advance} previous={previous}
       pending={pending} setPending={setPending} {...source} />;
   }
   return <Screen title="복습 문제" back tabs {...missionNavigation}>
@@ -80,8 +101,9 @@ export default function ReviewMissionScreen({ attemptId, ...source }: ReviewSour
   </Screen>;
 }
 
-function Mission({ initial, reload, pending, setPending, originalId, itemId, stageId }: ReviewSource & {
+function Mission({ initial, reload, pending, setPending, originalId, itemId, stageId, previous, advance }: ReviewSource & {
   initial: ReviewAttempt; reload: () => void;
+  previous?: ReviewTotals; advance: (next: Continuation) => void;
   pending: PendingReviewAnswer | null; setPending: (value: PendingReviewAnswer | null) => void;
 }) {
   const { session } = useAuth();
@@ -119,6 +141,11 @@ function Mission({ initial, reload, pending, setPending, originalId, itemId, sta
   const items = currentLoad?.items ?? null;
   const loadError = currentLoad?.error ?? '';
   const action = useBackendAction();
+  const startNext = useBackendAction();
+  const { reserve, refreshApproved, focused } = useReserveProgress(isReserve ? originalId : null);
+  const position = reservePosition(attempt, reserve.data);
+  const totals = reviewTotals(attempt, previous);
+  const [nextError, setNextError] = useState('');
 
   // 복습 노트에서 오답·북마크 상태를 읽고, 이전 응답에 문항 본문이 없는 경우에도 사용합니다.
   useEffect(() => {
@@ -169,7 +196,22 @@ function Mission({ initial, reload, pending, setPending, originalId, itemId, sta
       setAttempt(updated);
       setFeedbackId(answer.submissionId);
       setShowConcept(false);
+      if (isReserve && originalId) reserve.reload();
     }
+  };
+
+  const openNextReserve = async () => {
+    if (!originalId || !hasNextReserve(attempt, reserve.data) || reserve.refreshing || startNext.busy) return;
+    setNextError('');
+    const started = await startNext.run(REVIEW.reserveStart(originalId), reviewAttempt, 'POST');
+    if (!focused.current) return;
+    const continuation = started && continueReserve(attempt, started, previous);
+    if (continuation) {
+      advance(continuation);
+      return;
+    }
+    if (started) setNextError('다음 유사 문항을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    reserve.reload();
   };
 
   const recheck = () => {
@@ -188,7 +230,7 @@ function Mission({ initial, reload, pending, setPending, originalId, itemId, sta
   };
 
   // 서버에서 인증 만료를 알렸다면 답안 재전송보다 세션 복구를 먼저 안내합니다.
-  if (action.httpStatus === 401 || currentLoad?.expired || concept.httpStatus === 401) {
+  if (action.httpStatus === 401 || startNext.httpStatus === 401 || currentLoad?.expired || concept.httpStatus === 401) {
     return <Screen title="복습 문제" tabs {...missionNavigation}>
       <Notice tone="error">복습을 계속하려면 다시 로그인해 주세요.</Notice>
       <Reauthenticate />
@@ -201,30 +243,38 @@ function Mission({ initial, reload, pending, setPending, originalId, itemId, sta
       <CheckCircle2 color="#8FE6C2" size={20} />
       <Text accessibilityLiveRegion="polite" style={s.toastText}>복습 결과를 저장했어요</Text>
     </View>}>
-    <ReviewGreeting title="복습을 마쳤어요!" complete />
-    <ReviewStats count={attempt.submitted} correct={attempt.correct} />
+    <ReviewGreeting title={isReserve ? '유사 문항 복습을 마쳤어요!' : '복습을 마쳤어요!'} complete />
+    {isReserve && <Text style={s.progressLabel}>이번에 푼 유사 문항</Text>}
+    <ReviewStats count={totals.submitted} correct={totals.correct} />
+    {isReserve && originalId && (reserve.data?.state === 'EXHAUSTED'
+      ? <ReserveGenerationPanel originalId={originalId} onReady={refreshApproved} checkingProgress={reserve.refreshing} />
+      : reserve.status !== 'success' && <ApiStatus resource={reserve} label="유사 문항 진행률" />)}
     <View style={s.statLink}>
       <ReviewRow title="나의 학습 통계" icon={<ChartNoAxesColumn size={19} color={COLORS.primary} />}
         last onPress={() => router.push('/statistics')} />
     </View>
-    {originalId && <LerenButton title="유사 문항 보기" onPress={returnToReserve} />}
+    {originalId && <LerenButton title="유사 문항 보기" variant={reserve.data?.state === 'EXHAUSTED' ? 'secondary' : 'primary'} onPress={returnToReserve} />}
     <LerenButton title="복습 노트로 돌아가기" variant={originalId ? 'secondary' : 'primary'} onPress={returnToNotebook} />
     <LerenButton title="홈으로 돌아가기" variant="secondary" onPress={() => returnToTab('/home')} />
   </ReviewStep>;
 
   // 긴 지문과 해설에서도 제출/다음 버튼은 하단 탭 위에 고정합니다.
-  const footer = question && (feedback
-    ? <LerenButton title={attempt.status === 'COMPLETED' ? '복습 결과 확인' : '다음 복습 문제'} onPress={next} />
-    : <LerenButton title={sent ? '같은 답안 다시 전송' : '답안 제출'} disabled={!selected || action.busy}
-      loading={action.busy} onPress={() => void submit()} />);
+  const checking = isReserve && originalId && (reserve.status === 'loading' || reserve.refreshing);
+  const footer = question && (!feedback
+    ? <LerenButton title={sent ? '같은 답안 다시 전송' : '답안 제출'} disabled={!selected || action.busy}
+      loading={action.busy} onPress={() => void submit()} />
+    : checking ? <LerenButton title="남은 문항 확인 중" loading />
+    : hasNextReserve(attempt, reserve.data)
+      ? <LerenButton title="다음 유사 문항 풀기" loading={startNext.busy} onPress={() => void openNextReserve()} />
+      : <LerenButton title={attempt.status === 'COMPLETED' ? '복습 결과 확인' : '다음 복습 문제'} onPress={next} />);
   return <ReviewStep title={isReserve ? '유사 문항' : concept.data?.title ? `${conceptTitle} 복습` : '복습 문제'} footer={footer}
     step={feedback ? `feedback:${feedback.submissionId}` : `question:${answer?.submissionId}`}>
-    {answer && !feedback && <View style={s.progressBox}>
+    {answer && (isReserve ? !!position : !feedback) && <View style={s.progressBox}>
       <View style={s.progressRow}>
-        <Text style={s.progressLabel}>복습 문제</Text>
-        <Text style={s.progressCount}>{answer.order} / {attempt.count}</Text>
+        <Text style={s.progressLabel}>{isReserve ? '유사 문항' : '복습 문제'}</Text>
+        <Text style={s.progressCount}>{position?.order ?? answer.order} / {position?.count ?? attempt.count}</Text>
       </View>
-      <Progress value={answer.order / Math.max(1, attempt.count)} />
+      <Progress value={(position?.order ?? answer.order) / Math.max(1, position?.count ?? attempt.count)} />
     </View>}
 
     {question ? <>
@@ -273,6 +323,8 @@ function Mission({ initial, reload, pending, setPending, originalId, itemId, sta
         </ReviewPanel>
         <ReviewTutorLauncher concept={concept.data?.title ?? item?.conceptCode}
           conceptId={question.conceptId} stageId={item?.sourceStageId ?? stageId} />
+        {reserve.status === 'error' && <ApiStatus resource={reserve} label="남은 유사 문항" />}
+        {!!(startNext.error || nextError) && <Notice tone="error">{startNext.error || nextError}</Notice>}
         {!isReserve && <>
           <View style={s.bookmarkArea}>
             <ReviewBookmark compact key={question.questionId} questionId={question.questionId} initial={checked}

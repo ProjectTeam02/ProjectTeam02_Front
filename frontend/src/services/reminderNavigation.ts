@@ -1,7 +1,8 @@
 /** 알림을 눌렀을 때 허용된 목적지 하나만 보관하고 현재 계정의 인증·직업 선택이 끝나면 한 번 전달합니다. */
 import type { NotificationResponse } from 'expo-notifications';
 
-export type ReminderPath = '/calendar' | '/explore';
+export type ReminderPath = '/calendar' | '/explore' | `/review?reserveFor=${string}`;
+const questionId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 type Session = { userId: string | null; revision: number };
 type Screen = Session & { pathname: string; ready: boolean };
 type NotificationSource = Pick<typeof import('expo-notifications'),
@@ -17,12 +18,18 @@ export function createReminderNavigation() {
     const receive = (response: NotificationResponse) => {
       if (response.actionIdentifier !== source.DEFAULT_ACTION_IDENTIFIER) return;
       const request = response.notification?.request;
-      const type = request?.content?.data?.type;
-      if (!request?.identifier || (type !== 'SCHEDULE_REMINDER' && type !== 'LEARNING_REMINDER')) return;
+      if (!request?.identifier) return;
+      const { type, originalQuestionId } = request.content?.data ?? {};
+      // 임의 URL은 열지 않습니다. 복습 화면에서 로그인한 회원의 오답과 일치할 때만 문항을 엽니다.
+      let path: ReminderPath;
+      if (type === 'SCHEDULE_REMINDER') path = '/calendar';
+      else if (type === 'LEARNING_REMINDER') path = '/explore';
+      else if (type === 'REVIEW_READY' && typeof originalQuestionId === 'string' && questionId.test(originalQuestionId)) {
+        path = `/review?reserveFor=${originalQuestionId.toLowerCase()}`;
+      } else return;
       if (!seen.has(request.identifier)) {
         seen.add(request.identifier);
-        // 알림에 포함된 URL·계정·일정 정보는 전달하지 않습니다. 달력은 현재 회원의 서울 기준 오늘을 조회합니다.
-        onTap(type === 'SCHEDULE_REMINDER' ? '/calendar' : '/explore');
+        onTap(path);
       }
       // 같은 응답이 다시 저장됐으면 지우되, 그사이 도착한 다른 알림은 남겨 둡니다.
       if (source.getLastNotificationResponse()?.notification?.request?.identifier === request.identifier) {

@@ -1,5 +1,6 @@
 /** 실제 백엔드 계약과 인증 요청을 모읍니다. 실패·깨진 응답을 빈 데이터로 바꾸지 않습니다. */
 import { getAuthenticatedApiBaseUrl } from './apiConfig.ts';
+import { currentAccessToken, renewAccessToken } from './authSession.ts';
 import { changesMapData, invalidateMapData } from './mapCache.ts';
 import { gradedSources, readSources } from './learningSourceDecoder.ts';
 import { assertAiRequestAllowed, TUTOR_MESSAGES_PATH } from './aiRequestPolicy.ts';
@@ -21,12 +22,31 @@ export const nullableStr = (v: unknown): string | null => v === null ? null : st
 export const list = <T>(v: unknown, decode: Decoder<T>): T[] => Array.isArray(v) ? v.map(decode) : bad();
 const titleRef = (v: unknown): (Obj & { title: string }) | null => v === null ? null : { ...object(v), title: str(object(v).title) };
 
+type RequestOptions = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal; idempotencyKey?: string };
+
+/** 인증 만료만 복구합니다. 저장은 인증 미들웨어가 처리 전에 거부한 요청만 같은 키와 본문으로 한 번 재시도합니다. */
+export async function backendRequest<T>(key: string, path: string, decode: Decoder<T>, options: RequestOptions = {}): Promise<T> {
+  const token = currentAccessToken(key);
+  if (!token) throw new BackendError('로그인이 필요합니다.', 401);
+  try {
+    return await sendRequest(token, path, decode, options);
+  } catch (error) {
+    if (!(error instanceof BackendError) || error.status !== 401 || options.signal?.aborted) throw error;
+    if ((options.method ?? 'GET') !== 'GET' && error.code !== 'UNAUTHORIZED') throw error;
+    const renewed = await renewAccessToken(key, token).catch(() => {
+      // 갱신 서버 장애와 네트워크 오류는 재로그인 안내가 아닌 현재 화면의 재시도로 복구합니다.
+      throw new BackendError('로그인 상태를 확인하지 못했어요. 다시 시도해 주세요.', 0, 'REFRESH_UNAVAILABLE');
+    });
+    if (!renewed || options.signal?.aborted || currentAccessToken(key) !== renewed) throw error;
+    return sendRequest(renewed, path, decode, options);
+  }
+}
+
 /** 타임아웃·화면 이탈을 취소하며, 인증 요청을 다른 주소로 자동 재전송하지 않습니다. */
-export async function backendRequest<T>(token: string, path: string, decode: Decoder<T>, options: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal; idempotencyKey?: string } = {}): Promise<T> {
+async function sendRequest<T>(token: string, path: string, decode: Decoder<T>, options: RequestOptions): Promise<T> {
   // 생성 도구의 설정은 요청을 전송하기 전에 검사합니다.
   assertAiRequestAllowed(path, options.method ?? 'GET');
   const origin = getAuthenticatedApiBaseUrl();
-  if (!token) throw new BackendError('로그인이 필요합니다.', 401);
   if (!path.startsWith('/api/v1/') || path.includes('://')) throw new BackendError('허용되지 않은 API 경로입니다.');
   // 퀴즈 제출·일정 등록 등의 동일 요청 재시도에 쓰는 키이며 인증 토큰과 분리합니다.
   if (options.idempotencyKey !== undefined && (!options.idempotencyKey || options.idempotencyKey.length > 200 || /[\r\n]/.test(options.idempotencyKey))) throw new BackendError('요청 중복 방지 키가 올바르지 않습니다.');

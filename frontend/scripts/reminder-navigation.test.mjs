@@ -33,6 +33,22 @@ function fixture(initial = null) {
   };
 }
 
+test('새 문제 준비 알림은 원문 UUID만 전달하고 중복 클릭과 임의 경로는 무시한다', () => {
+  const { reminders, subscribe, tap } = fixture();
+  const originalQuestionId = '158b0416-8a8a-4d29-acad-9199b56bd94c';
+  const stop = subscribe(member);
+  for (const id of [null, [], 'https://example.org', originalQuestionId + '&attemptId=bad']) {
+    tap(response('bad', 'REVIEW_READY', { originalQuestionId: id }));
+    assert.equal(reminders.take(member), null);
+  }
+  const event = response('ready', 'REVIEW_READY', { originalQuestionId, url: '/login' });
+  tap(event);
+  assert.equal(reminders.take(member), '/review?reserveFor=' + originalQuestionId);
+  tap(event);
+  assert.equal(reminders.take(member), null);
+  stop();
+});
+
 test('종료 상태에서 일정 알림을 누르면 로그인과 최초 직업 선택이 끝나고 오늘 달력을 한 번 연다', () => {
   const event = response('schedule', 'SCHEDULE_REMINDER', { scheduledDate: '2026-12-14', url: '/settings' });
   const { reminders, source, subscribe, tap } = fixture(event);

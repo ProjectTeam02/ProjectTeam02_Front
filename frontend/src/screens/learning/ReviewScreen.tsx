@@ -33,7 +33,7 @@ export default function ReviewScreen() {
   const stageId = isLearningId(params.stageId) ? params.stageId : undefined;
   if (params.attemptId) {
     return isLearningId(params.attemptId)
-      ? <ReviewMissionScreen key={`${session?.user.userId}:${params.attemptId}`}
+      ? <ReviewMissionScreen key={`${session?.user.userId}:${reserveFor ?? params.attemptId}`}
           attemptId={params.attemptId} originalId={reserveFor} itemId={itemId} stageId={stageId} />
       : <Screen title="복습 임무" tabs {...missionNavigation}><Notice tone="error">복습 응시 번호가 올바르지 않아요.</Notice><LerenButton title="복습 노트 보기" onPress={missionNavigation.onBack} /></Screen>;
   }

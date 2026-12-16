@@ -15,7 +15,7 @@ import type { Stage, Topic } from '../../services/learningApi';
 import type { CalendarTarget } from '../../services/calendarTargets';
 import { dateLabel, durationLabel, monthCells, moveMonth, seoulTime, two, type CalendarMark } from '../../services/calendarUtils';
 
-export type Draft = { id: string | null; date: string; goal: string; planType: 'NEW_LEARNING' | 'REVIEW'; topicId: string | null; target: CalendarTarget | null };
+export type Draft = { id: string | null; date: string; goal: string; planType: 'NEW_LEARNING' | 'REVIEW'; topicId: string | null; topicTitle: string; target: CalendarTarget | null };
 const C = COLORS;
 const BLUE = C.primary;
 export const Panel = ({ children }: { children: ReactNode }) => <View style={s.panel}>{children}</View>;
@@ -52,43 +52,50 @@ export function CalendarDayDetail({day,onBack}:{day:CalendarDay;onBack:()=>void}
   {day.learningRecords.length===0&&<Panel><Hint>해당 날짜에 완료한 학습 기록이 없어요.</Hint></Panel>}
   <LerenButton title="달력으로 돌아가기" variant="secondary" onPress={onBack}/></>;
 }
-function FieldButton({label,value,onPress,disabled}:{label:string;value:string;onPress:()=>void;disabled:boolean}) {return <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value}`} disabled={disabled} onPress={onPress} style={s.input}><Text style={[s.body,s.flex]}>{value}</Text><Text style={s.chevron}>⌄</Text></Pressable>;}
-export function CalendarPlanForm({draft,topics,stages,busy,error,onChange,onTopic,onStage,onSave,onCancel,onDelete}:{draft:Draft;topics:ApiResource<{items:Topic[]}>;stages:ApiResource<{topic:Topic;items:Stage[]}>;busy:boolean;error:string;onChange:(d:Draft)=>void;onTopic:(id:string)=>void;onStage:(id:string)=>void;onSave:()=>void;onCancel:()=>void;onDelete:()=>void}) {
-  const [picker,setPicker]=useState<'date'|'target'|null>(null),[pickerMonth,setPickerMonth]=useState(draft.date.slice(0,7));
+function FieldButton({label,value,onPress,disabled}:{label:string;value:string;onPress:()=>void;disabled:boolean}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value}`} accessibilityState={{disabled}}
+    disabled={disabled} onPress={onPress} style={[s.input, disabled && { backgroundColor: C.soft }]}>
+    <Text style={[s.body,s.flex,disabled && { color: C.muted }]}>{value}</Text>
+    {!disabled && <Text style={s.chevron}>⌄</Text>}
+  </Pressable>;
+}
+export function CalendarPlanForm({draft,topics,stages,busy,error,onChange,onTopic,onStage,onSave,onCancel,onDelete}:{draft:Draft;topics:ApiResource<{items:Topic[]}>;stages:ApiResource<{topic:Topic;items:Stage[]}>;busy:boolean;error:string;onChange:(d:Draft)=>void;onTopic:(topic:Topic)=>void;onStage:(id:string)=>void;onSave:()=>void;onCancel:()=>void;onDelete:()=>void}) {
+  const [picker,setPicker]=useState<'date'|'topic'|'stage'|null>(null),[pickerMonth,setPickerMonth]=useState(draft.date.slice(0,7));
   const close=()=>setPicker(null);
   return <>
     <Label>학습 날짜</Label><FieldButton label="학습 날짜" value={draft.date.replace(/-/g,'.')} disabled={busy} onPress={()=>{setPickerMonth(draft.date.slice(0,7));setPicker('date');}}/><Hint>공부할 날짜를 선택해 주세요</Hint>
-    <Label>학습 주제</Label><FieldButton label="학습 주제" value={draft.target?.label??'학습 주제와 단계 선택'} disabled={busy} onPress={()=>setPicker('target')}/><Hint>학습할 단계를 선택해 주세요</Hint>
+    <Label>학습 주제</Label>
+    <FieldButton label="학습 주제" value={draft.topicTitle || '학습 주제 선택'} disabled={busy} onPress={()=>setPicker('topic')}/>
+    <Label>학습 단계</Label>
+    <FieldButton label="학습 단계" value={draft.target?.label || (draft.topicId ? '학습 단계 선택' : '학습 주제를 먼저 선택해 주세요')}
+      disabled={busy || !draft.topicId} onPress={()=>setPicker('stage')}/>
     <View style={s.typeRow}>{(['NEW_LEARNING','REVIEW'] as const).map(t=><Pressable key={t} accessibilityRole="button" accessibilityState={{selected:draft.planType===t}} disabled={busy} onPress={()=>onChange({...draft,planType:t})} style={[s.typeButton,draft.planType===t&&s.typeActive]}><Text style={[s.typeText,draft.planType===t&&s.typeActiveText]}>{t==='REVIEW'?'복습':'새 학습'}</Text></Pressable>)}</View>
     <Label>나의 목표</Label><TextInput accessibilityLabel="나의 목표" value={draft.goal} onChangeText={goal=>onChange({...draft,goal})} editable={!busy} placeholder="학습 목표를 입력해 주세요" placeholderTextColor={C.muted} style={[s.input,s.goal]}/><Hint>필수 사항 · 1~30자 ({[...draft.goal.trim()].length}/30)</Hint>
     {!!error&&<Notice tone="error">{error}</Notice>}
     <LerenButton title={draft.id?'변경 내용 저장':'일정 저장'} disabled={busy||!draft.target} loading={busy} onPress={onSave}/>
     <LerenButton title={draft.id?'일정 삭제':'취소'} variant="secondary" disabled={busy} onPress={draft.id?onDelete:onCancel}/>
-    {/* 날짜와 주제 모두 공통 시트의 스크롤 영역만 사용해 작은 화면에서도 마지막 단계를 선택할 수 있습니다. */}
-    <BottomSheet visible={picker!==null} title={picker==='date'?'학습 날짜 선택':'학습 주제 및 단계 선택'} onClose={close}>
+    {/* 세 항목은 한 번 누르면 폼에 바로 반영한다. 실제 일정 저장은 폼의 저장 버튼에서만 한다. */}
+    <BottomSheet visible={picker!==null} title={picker==='date'?'학습 날짜 선택':picker==='topic'?'학습 주제 선택':'학습 단계 선택'} onClose={close}>
       {picker==='date'?<MonthlyCalendar picker month={pickerMonth} date={draft.date} onMonth={setPickerMonth}
-        onDate={date=>{onChange({...draft,date});close();}}/>:<>
-        <Label>학습 주제</Label>
+        onDate={date=>{onChange({...draft,date});close();}}/>:picker==='topic'?<>
         <ApiStatus resource={topics} label="학습 주제"/>
         {topics.data?.items.length===0&&<Hint>공개된 학습 주제가 없어요.</Hint>}
         {topics.data?.items.map(t=><Pressable key={t.topicId} accessibilityRole="button"
-          accessibilityState={{selected:draft.topicId===t.topicId}} onPress={()=>onTopic(t.topicId)}
+          accessibilityState={{selected:draft.topicId===t.topicId}} onPress={()=>{onTopic(t);close();}}
           style={[s.option,draft.topicId===t.topicId&&s.typeActive]}>
           <Text style={s.body}>{t.title}</Text>
         </Pressable>)}
-        {!!draft.topicId&&<>
-          <Label>학습 단계</Label>
-          <ApiStatus resource={stages} label="학습 단계"/>
-          {stages.data?.items.length===0&&<Hint>공개된 학습 단계가 없어요.</Hint>}
-          {stages.data?.items.map(stage=><Pressable key={stage.stageId} accessibilityRole="button"
-            accessibilityState={{selected:draft.target?.stageId===stage.stageId}}
-            style={[s.option,draft.target?.stageId===stage.stageId&&s.typeActive]}
-            onPress={()=>{onStage(stage.stageId);close();}}>
-            <Text style={s.body}>{stage.title}{stage.stageType==='BOSS'?' · BOSS':''}</Text>
-          </Pressable>)}
-        </>}
+      </>:picker==='stage'&&<>
+        <Hint>{draft.topicTitle}</Hint>
+        <ApiStatus resource={stages} label="학습 단계"/>
+        {stages.data?.items.length===0&&<Hint>공개된 학습 단계가 없어요.</Hint>}
+        {stages.data?.items.map(stage=><Pressable key={stage.stageId} accessibilityRole="button"
+          accessibilityState={{selected:draft.target?.stageId===stage.stageId}}
+          style={[s.option,draft.target?.stageId===stage.stageId&&s.typeActive]}
+          onPress={()=>{onStage(stage.stageId);close();}}>
+          <Text style={s.body}>{stage.title}{stage.stageType==='BOSS'?' · BOSS':''}</Text>
+        </Pressable>)}
       </>}
-      <LerenButton title="닫기" variant="secondary" onPress={close}/>
     </BottomSheet>
   </>;
 }

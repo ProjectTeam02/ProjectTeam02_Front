@@ -3,7 +3,8 @@ import { useFonts } from 'expo-font';
 import { Stack, router, usePathname } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { Platform } from 'react-native';
+import { Platform, Text, View } from 'react-native';
+import LerenButton from '../components/common/LerenButton';
 import LerenLaunchScreen from '../components/ui/LerenLaunchScreen';
 import { NavigationMotionProvider, tabRoutes } from '../components/ui/NavigationMotion';
 import { TutorDraftProvider } from '../screens/tutor/TutorDraftContext';
@@ -21,13 +22,26 @@ import { BackendProfileProvider, useBackendProfile } from '../context/BackendPro
 import { PushNotificationProvider } from '../context/PushNotificationContext';
 import { remotePushUnavailableReason } from '../services/notificationApi';
 import { createReminderNavigation, type ReminderPath } from '../services/reminderNavigation';
-import { COLORS } from '../constants/theme';
+import { COLORS, LAYOUT, TYPOGRAPHY } from '../constants/theme';
 export default function RootLayout() {
   const [loaded, error] = useFonts({ NotoSansKR_400Regular, NotoSansKR_500Medium, NotoSansKR_700Bold, PixelifySans_700Bold });
-  // 글꼴 준비가 끝나면 시작 화면 뒤에서 바로 앱을 구성한다. 로그인·화면 전환 시에는 재생하지 않는다.
-  const ready = loaded || !!error;
+  return <SafeAreaProvider><AuthProvider><AppStartup fontsReady={loaded || !!error} /></AuthProvider></SafeAreaProvider>;
+}
+
+/** 복원 결과가 확정된 뒤에만 로그인 경로와 알림 리스너를 엽니다. 장애가 나도 저장된 로그인은 유지합니다. */
+function AppStartup({ fontsReady }: { fontsReady: boolean }) {
+  const { restoration, retryRestore, forgetLogin } = useAuth();
+  const ready = fontsReady && restoration !== 'checking';
+  const busy = restoration === 'retrying' || restoration === 'forgetting';
   return <>
-    {ready && <SafeAreaProvider><AuthProvider><LearningContentProvider><AuthenticatedScreens /></LearningContentProvider></AuthProvider></SafeAreaProvider>}
+    {ready && (restoration === 'ready'
+      ? <LearningContentProvider><AuthenticatedScreens /></LearningContentProvider>
+      : <View style={{ flex: 1, justifyContent: 'center', padding: LAYOUT.screenPadding, gap: LAYOUT.gap, backgroundColor: COLORS.surface }}>
+        <Text style={{ ...TYPOGRAPHY.heading, color: COLORS.ink }}>로그인 상태를 확인하지 못했어요</Text>
+        <Text style={{ ...TYPOGRAPHY.body, color: COLORS.muted }}>연결을 확인하고 다시 시도해 주세요. 저장한 로그인은 그대로 남아 있어요.</Text>
+        <LerenButton title="다시 시도" loading={restoration === 'retrying'} disabled={busy} onPress={retryRestore} />
+        <LerenButton title="자동 로그인 해제하고 다시 로그인" variant="secondary" loading={restoration === 'forgetting'} disabled={busy} onPress={forgetLogin} />
+      </View>)}
     <LerenLaunchScreen ready={ready} />
   </>;
 }

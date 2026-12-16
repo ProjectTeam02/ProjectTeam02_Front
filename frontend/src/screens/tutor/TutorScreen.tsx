@@ -15,6 +15,7 @@ import { TutorAnswer, TutorReplyPlaceholder, TutorTypedAnswer } from './TutorRep
 import { isTutorSubmitKey, PAGE_SIZE, receivedTutorPage, tutorReplyStatus, visibleTutorPage, type TutorSnapshot } from './tutorMessages';
 import { useTutorDrafts } from './TutorDraftContext';
 import { withoutTutorCitationIds } from './tutorReferences';
+import { starterScope, tutorSuggestions } from './tutorSuggestions';
 import LearningReferences from '../../components/game/LearningReferences';
 import { useAuth } from '../../context/AuthContext';
 import { useBackend, useBackendAction } from '../../hooks/useBackend';
@@ -32,8 +33,7 @@ export default function TutorScreen() {
   const concept = typeof params.concept === 'string' ? params.concept : undefined;
   const conceptId = isLearningId(params.conceptId) ? params.conceptId : undefined;
   const stageId = isLearningId(params.stageId) ? params.stageId : undefined;
-  // 계정 전환과 토큰 교체 때 이전 대화·재시도 키가 한 프레임도 노출되지 않도록 렌더 전에 분리합니다.
-  // 개발 도구에 보이는 컴포넌트 key에는 토큰을 쓰지 않습니다.
+  // 로그인 세션이 바뀌면 이전 대화·재시도 키를 분리합니다. 자동 인증 갱신은 같은 세션 키를 유지합니다.
   if (scope.token !== token) {
     setScope({ token, revision: scope.revision + 1 });
     return null;
@@ -236,7 +236,8 @@ function TutorChat({ question: initialQuestion, concept, conceptId, stageId }: {
             ...(isLearningId(room.contextStageId) && { stageId: room.contextStageId }) }
         : undefined;
       const result = await action.run(TUTOR_MESSAGES_PATH, answerDecoder, 'POST', {
-        conversationId: roomId, question, modelTier: 'BASIC', clientMessageId, ...(context && { context }),
+        conversationId: roomId, question, modelTier: 'BASIC', clientMessageId,
+        ...(context ? { context } : starterScope(room, question)),
       });
       // 다음 GET이 진행되는 동안 성공 시에는 방금 받은 답변까지, 실패 시에는 직전 대화까지 유지합니다.
       if (result) {
@@ -281,19 +282,12 @@ function TutorChat({ question: initialQuestion, concept, conceptId, stageId }: {
   const showPendingReply = isSending && !replyStatus && !(latestMessage?.status === 'PENDING' && !latestQuestion?.clientMessageId && latestQuestion?.content === sendingQuestion);
   const unavailable = health.status === 'error' || usage.status === 'error' || (health.data && health.data.fastapi !== 'CONNECTED');
   // 문구를 누르면 입력란에만 담습니다. 작성 중인 초안과 이전 요청을 덮어쓰지 않습니다.
-  const suggestions = !conversation
-    ? activeConceptTitle
-      ? [{ label: '쉽게 설명해 줘', prompt: `${activeConceptTitle} 쉽게 설명해 줘` }, { label: '예시로 설명해 줘!' }]
-      : [
-          { label: '기회비용이 뭔가요?' },
-          // 칩은 짧게 표시하고, 입력란에는 튜터가 관련 학습 자료를 찾도록 세 기능을 명시합니다.
-          {
-            label: '화폐의 세 가지 기능은?',
-            prompt: '화폐의 세 가지 기능인 교환의 매개, 가치의 척도, 가치의 저장은 각각 무슨 뜻인가요? 쉽게 설명해 주세요.',
-          },
-        ]
-    : latestMessage?.status === 'COMPLETED' && latestMessage.role !== 'USER' && !!latestMessage.content.trim()
-      ? [{ label: '더 쉽게 설명해 줘' }, { label: '다른 예시 보기', prompt: '다른 예시로 설명해 줘' }] : [];
+  // 새로 만든 빈 대화에도 기본 질문을 보여 주고, 지난 페이지의 답변에는 후속 질문을 붙이지 않습니다.
+  const suggestions = tutorSuggestions(
+    !!conversation && page?.total !== 0,
+    activeConceptTitle,
+    page && messagePage * PAGE_SIZE >= page.total ? latestMessage : undefined,
+  );
   const composer = <>
     <Row style={s.composeRow}>
       {/* 전송 중인 질문은 말풍선에만 표시하고 실패할 때를 위해 초안은 유지합니다. */}
