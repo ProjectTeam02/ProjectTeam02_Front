@@ -5,35 +5,41 @@ import { Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import Screen from '../../components/ui/Screen';
+import { useAuth } from '../../context/AuthContext';
+import Reauthenticate from '../../components/ui/Reauthenticate';
 import { Notice } from '../../components/ui/Primitives';
 import LerenButton from '../../components/common/LerenButton';
 import LerenCard from '../../components/common/LerenCard';
 import LerenInput from '../../components/common/LerenInput';
 import LerenIcon from '../../components/common/LerenIcon';
 import { requestPasswordReset, confirmPasswordReset } from '../../services/passwordResetApi';
+import { isValidEmail, newPasswordError } from './authValidation';
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 type Step = 'email' | 'sent' | 'password' | 'complete';
 
 export default function ResetPasswordScreen() {
-  const params = useLocalSearchParams<{ token?: string; resetToken?: string }>();
+  const params = useLocalSearchParams<{ token?: string; resetToken?: string; from?: string }>();
   const token = typeof params.resetToken === 'string' ? params.resetToken : typeof params.token === 'string' ? params.token : '';
   // 같은 화면에서 다른 링크가 열려도 기존 요청의 완료 상태나 입력한 비밀번호를 가져오지 않습니다.
-  return <ResetPasswordForm key={token} token={token} />;
+  return <ResetPasswordForm key={token} token={token} fromSettings={params.from === 'settings'} />;
 }
 
-function ResetPasswordForm({ token }: { token: string }) {
+function ResetPasswordForm({ token, fromSettings }: { token: string; fromSettings: boolean }) {
+  const { session } = useAuth();
   const [step, setStep] = useState<Step>(token ? 'password' : 'email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [submitted, setSubmitted] = useState(false);
-  const validEmail = EMAIL.test(email.trim());
-  const validPassword = password.length >= 8 && password.length <= 128;
+  const validEmail = isValidEmail(email);
+  const passwordError = newPasswordError(password);
+  const validPassword = password.length > 0 && !passwordError;
   const validConfirm = password === confirm && confirm.length > 0;
-  const login = () => router.replace('/login');
+  // 설정에서 메일만 요청한 회원은 기존 세션과 원래 설정 화면을 유지합니다.
+  const destination = !session ? '/login' : fromSettings ? '/settings' : '/home';
+  const returnLabel = !session ? '로그인으로 돌아가기' : fromSettings ? '설정으로 돌아가기' : '홈으로 돌아가기';
+  const finish = () => router.dismissTo(destination);
 
   const send = async () => {
     if (!validEmail || busy) return;
@@ -44,7 +50,6 @@ function ResetPasswordForm({ token }: { token: string }) {
   };
 
   const change = async () => {
-    setSubmitted(true);
     if (!validPassword || !validConfirm || !token || busy) return;
     setBusy(true); setError('');
     try {
@@ -54,7 +59,7 @@ function ResetPasswordForm({ token }: { token: string }) {
     finally { setBusy(false); }
   };
 
-  return <Screen title={step === 'email' || step === 'sent' ? '비밀번호 재설정' : step === 'password' ? '새 비밀번호 설정' : '비밀번호 변경 완료'} back>
+  return <Screen title={step === 'email' || step === 'sent' ? '비밀번호 재설정' : step === 'password' ? '새 비밀번호 설정' : '비밀번호 변경 완료'} onBack={finish} back={step !== 'complete'}>
     {step === 'email' && <>
       <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.soft, borderRadius: 12, padding: 14, gap: 12 }}>
         <View style={{ flex: 1, gap: 4 }}>
@@ -65,9 +70,9 @@ function ResetPasswordForm({ token }: { token: string }) {
           <LerenIcon name="LockKeyhole" size={20} color={COLORS.primary} />
         </View>
       </View>
-      <LerenInput label="이메일" value={email} onChangeText={value => { setEmail(value); setError(''); }} placeholder="가입할 때 사용한 이메일" keyboardType="email-address" autoComplete="email" editable={!busy} hint="가입할 때 사용한 이메일" error={email.length > 0 && !validEmail ? '올바른 이메일 형식으로 입력해 주세요' : ''} />
+      <LerenInput label="이메일" value={email} onChangeText={value => { setEmail(value); setError(''); }} placeholder="가입할 때 사용한 이메일" keyboardType="email-address" autoComplete="email" editable={!busy} error={email.length > 0 && !validEmail ? '올바른 이메일 형식으로 입력해 주세요' : ''} />
       <LerenButton title="재설정 안내 받기" disabled={!validEmail} loading={busy} onPress={() => { void send(); }} />
-      <LerenButton title="로그인으로 돌아가기" variant="secondary" onPress={login} />
+      <LerenButton title={returnLabel} variant="secondary" onPress={finish} />
     </>}
 
     {step === 'sent' && <>
@@ -84,7 +89,7 @@ function ResetPasswordForm({ token }: { token: string }) {
       <LerenCard title="LEREN 비밀번호 재설정 메일" description="새 비밀번호 설정" />
       <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>메일이 보이지 않으면 스팸함도 확인해 주세요.</Text>
       <LerenButton title="이메일 다시 보내기" variant="secondary" loading={busy} onPress={() => { void send(); }} />
-      <LerenButton title="로그인으로 돌아가기" onPress={login} />
+      <LerenButton title={returnLabel} onPress={finish} />
     </>}
 
     {step === 'password' && <>
@@ -97,10 +102,13 @@ function ResetPasswordForm({ token }: { token: string }) {
           <LerenIcon name="LockKeyhole" size={20} color={COLORS.primary} />
         </View>
       </View>
-      <LerenInput label="새 비밀번호" value={password} onChangeText={value => { setPassword(value); setError(''); }} placeholder="새 비밀번호" secure autoComplete="new-password" editable={!busy} hint="안전한 비밀번호를 입력해 주세요" error={submitted && !validPassword ? '비밀번호는 8~128자여야 합니다.' : ''} />
+      {/* 변경 버튼을 누르기 전에도 길이와 공백 조건을 알 수 있도록 입력 중에 안내합니다. */}
+      <LerenInput label="새 비밀번호" value={password} onChangeText={value => { setPassword(value); setError(''); }}
+        placeholder="새 비밀번호" secure autoComplete="new-password" editable={!busy}
+        hint="비밀번호는 8~128자로 입력해 주세요." error={passwordError} />
       <LerenInput label="새 비밀번호 확인" value={confirm} onChangeText={value => { setConfirm(value); setError(''); }} placeholder="새 비밀번호 확인" secure autoComplete="new-password" editable={!busy} hint="같은 비밀번호를 한 번 더 입력해 주세요" error={confirm.length > 0 && !validConfirm ? '비밀번호가 일치하지 않습니다.' : ''} />
       <LerenButton title="비밀번호 변경" disabled={!validPassword || !validConfirm || !token} loading={busy} onPress={() => { void change(); }} />
-      <LerenButton title="로그인으로 돌아가기" variant="secondary" onPress={login} />
+      <LerenButton title={returnLabel} variant="secondary" onPress={finish} />
     </>}
 
     {step === 'complete' && <>
@@ -114,7 +122,7 @@ function ResetPasswordForm({ token }: { token: string }) {
         </View>
       </View>
       <LerenCard title="학습 기록이 기다리고 있어요" description="완료한 학습과 캐릭터 성장은 계정에 그대로 남아 있어요." />
-      <LerenButton title="로그인하기" onPress={login} />
+      {session ? <Reauthenticate /> : <LerenButton title="로그인하기" onPress={finish} />}
     </>}
 
     {!!error && <Notice tone="error">{error}</Notice>}

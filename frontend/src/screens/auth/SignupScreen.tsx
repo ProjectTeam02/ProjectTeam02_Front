@@ -1,7 +1,7 @@
 /** 11번 회원가입 화면의 입력과 요청, 가입 완료 후 첫 직업 선택을 실제 서버 응답에 연결합니다. */
 import { useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, type TextInput } from 'react-native';
 import Screen from '../../components/ui/Screen';
 import LerenInput from '../../components/common/LerenInput';
 import LerenButton from '../../components/common/LerenButton';
@@ -12,6 +12,7 @@ import type { LoginResult } from '../../services/auth';
 import { SignupEmailConflictError, signupWithSession, type SignupValues, type SignupAccount } from '../../services/signup';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { AuthIntro, AuthTextLink, authButtonText } from './AuthFormUI';
+import { isValidEmail, newPasswordError } from './authValidation';
 
 export type { SignupValues } from '../../services/signup';
 export type SignupResult = SignupAccount;
@@ -21,12 +22,14 @@ export interface SignupScreenProps {
   onLogin?: () => void;
 }
 
-const EMAIL = /^\S+@\S+\.\S+$/;
-
 export default function SignupScreen({ onSignup, onLogin, onBack }: SignupScreenProps = {}) {
   const { completeSignup } = useAuth();
   const pending = useRef(false);
   const signupSession = useRef<LoginResult | null>(null);
+  // 가입 양식의 순서대로 초점을 넘기고 마지막 입력만 기존 가입 검증으로 연결합니다.
+  const passwordField = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const confirmField = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const nicknameField = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -36,12 +39,12 @@ export default function SignupScreen({ onSignup, onLogin, onBack }: SignupScreen
   const [failure, setFailure] = useState<{ kind: 'email' | 'form'; message: string } | null>(null);
   const normalizedEmail = email.trim();
   const nicknameLength = [...nickname.trim()].length;
-  const emailValid = EMAIL.test(normalizedEmail) && normalizedEmail.length <= 255;
-  const passwordValid = password.trim().length >= 8 && password.length <= 128;
+  const emailValid = isValidEmail(email);
+  const passwordError = newPasswordError(password);
   const nicknameValid = nicknameLength >= 1 && nicknameLength <= 30;
   const mismatch = confirm.length > 0 && confirm !== password;
-  const ready = emailValid && passwordValid && password === confirm && nicknameValid && failure?.kind !== 'email';
-  const goToLogin = onLogin ?? (() => router.replace('/login'));
+  const ready = emailValid && password.length > 0 && !passwordError && password === confirm && nicknameValid && failure?.kind !== 'email';
+  const goToLogin = onLogin ?? (() => router.dismissTo('/login'));
 
   // 연결 오류는 폼을 수정할 때 지우고, 이메일 충돌은 실제 이메일을 바꿀 때만 해제합니다.
   const clearFormError = () => setFailure(current => current?.kind === 'form' ? null : current);
@@ -110,6 +113,7 @@ export default function SignupScreen({ onSignup, onLogin, onBack }: SignupScreen
         icon="UserRound" busy={busy} />
       <View style={styles.fields}>
         <LerenInput variant="auth" label="이메일" value={email}
+          returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordField.current?.focus()}
           onChangeText={value => {
             setEmail(value);
             if (value.trim() !== normalizedEmail) setFailure(null);
@@ -119,14 +123,17 @@ export default function SignupScreen({ onSignup, onLogin, onBack }: SignupScreen
           error={failure?.kind === 'email' ? failure.message
             : normalizedEmail && !emailValid ? '255자 이내의 올바른 이메일 주소를 입력해 주세요.' : undefined} />
         <LerenInput variant="auth" label="비밀번호" value={password}
+          inputRef={passwordField} returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => confirmField.current?.focus()}
           onChangeText={value => { setPassword(value); clearFormError(); }}
           placeholder="비밀번호를 입력해 주세요" secure revealPassword autoComplete="new-password" editable={!busy}
-          error={password && !passwordValid ? '비밀번호를 8~128자로 입력해 주세요.' : undefined} />
+          error={passwordError} />
         <LerenInput variant="auth" label="비밀번호 확인" value={confirm}
+          inputRef={confirmField} returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => nicknameField.current?.focus()}
           onChangeText={value => { setConfirm(value); clearFormError(); }}
           placeholder="비밀번호를 다시 입력해 주세요" secure revealPassword autoComplete="new-password" editable={!busy}
           error={mismatch ? '비밀번호가 일치하지 않아요. 다시 입력해 주세요.' : undefined} />
         <LerenInput variant="auth" label="닉네임" value={nickname}
+          inputRef={nicknameField} returnKeyType="done" onSubmitEditing={submit}
           onChangeText={value => { setNickname(value); clearFormError(); }}
           placeholder="모험에서 사용할 이름을 입력해 주세요" editable={!busy}
           hint={nickname.trim() ? '모험에서 사용할 이름이에요.' : undefined}
