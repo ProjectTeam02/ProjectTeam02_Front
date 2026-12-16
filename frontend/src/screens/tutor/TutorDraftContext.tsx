@@ -10,7 +10,7 @@ export function TutorDraftProvider({ children }: { children: ReactNode }) {
   const token = session?.accessToken;
   const user = session?.user.userId;
   const [scope, setScope] = useState(() => ({ token, user, sessionRevision, drafts: createTutorDrafts() }));
-  // 재로그인과 토큰 교체는 이전 요청의 결과가 뒤늦게 도착해도 새 보관함을 건드릴 수 없도록 분리합니다.
+  // 자동 인증 갱신에서는 같은 키를 사용합니다. 재로그인 시에는 이전 요청이 새 보관함에 접근하지 못하게 분리합니다.
   if (scope.token !== token || scope.user !== user || scope.sessionRevision !== sessionRevision) {
     setScope({ token, user, sessionRevision, drafts: createTutorDrafts() });
     return null;

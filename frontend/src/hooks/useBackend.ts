@@ -1,4 +1,4 @@
-/** 계정·조회 조건이 바뀌면 지난 데이터를 숨기고 이전 요청을 취소합니다. 저장 요청은 자동 재시도하지 않습니다. */
+/** 계정·조회 조건이 바뀌면 지난 데이터를 숨기고 이전 요청을 취소합니다. 인증 갱신은 backendRequest가 처리합니다. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { BackendError, backendRequest, type Decoder } from '../services/backend';
