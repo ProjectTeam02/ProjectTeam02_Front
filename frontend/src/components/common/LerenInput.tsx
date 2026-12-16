@@ -20,6 +20,14 @@ import LerenIcon from './LerenIcon';
 
 // 로그인·회원가입 공통 입력 컴포넌트
 export interface LerenInputProps {
+  inputRef?: React.Ref<React.ComponentRef<typeof TextInput>>;
+  returnKeyType?: TextInputProps['returnKeyType'];
+  onSubmitEditing?: TextInputProps['onSubmitEditing'];
+  submitBehavior?: TextInputProps['submitBehavior'];
+  onKeyPress?: TextInputProps['onKeyPress'];
+  multiline?: boolean;
+  // 채팅처럼 입력 목적이 명확한 곳에서는 화면 낭독기용 이름만 유지합니다.
+  hideLabel?: boolean;
   label?: string;
   value?: string;
   onChangeText?: TextInputProps['onChangeText'];
@@ -37,7 +45,9 @@ export interface LerenInputProps {
 }
 
 export default function LerenInput({
+  inputRef, returnKeyType, onSubmitEditing, submitBehavior, onKeyPress, multiline = false,
   label = '이메일',
+  hideLabel = false,
   value = '',
   onChangeText,
   placeholder = '입력해 주세요',
@@ -61,10 +71,17 @@ export default function LerenInput({
 
   return (
     <View style={[styles.container, isAuth && styles.authContainer]}>
-      {!!label && <Text style={[styles.label, isAuth && styles.authLabel]}>{label}</Text>}
+      {!!label && !hideLabel && <Text style={[styles.label, isAuth && styles.authLabel]}>{label}</Text>}
 
       <View style={styles.inputRow}>
+        {/* 단일 입력은 운영체제의 다음·완료와 웹 Enter를 같은 제출 동작으로 연결합니다. */}
         <TextInput
+          ref={inputRef}
+          returnKeyType={returnKeyType}
+          submitBehavior={submitBehavior}
+          onSubmitEditing={onSubmitEditing}
+          onKeyPress={onKeyPress}
+          multiline={multiline}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
@@ -80,6 +97,7 @@ export default function LerenInput({
           accessibilityState={{ disabled: !editable }}
           style={[
             styles.input,
+            multiline && styles.messageInput,
             isAuth && styles.authInput,
             leadingIcon && styles.inputWithIcon,
             canReveal && styles.inputWithToggle,
@@ -141,6 +159,8 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
 
+  // 긴 질문은 세 줄까지 펼친 후 입력창 내부에서 스크롤합니다.
+  messageInput: { maxHeight: TYPOGRAPHY.body.lineHeight * 3 + 26, textAlignVertical: 'top' },
   authInput: {
     fontSize: 15, lineHeight: 22,
   },

@@ -1,62 +1,105 @@
 /**
- * 실제 이메일 로그인·로그아웃과 현재 사용자/토큰을 관리합니다.
- * 비밀번호는 보관하지 않으며 토큰은 메모리에만 둡니다. 새로고침·앱 재시작 후에는 다시 로그인합니다.
+ * 모바일은 기기 보안 저장소의 갱신 토큰으로 로그인 상태를 복원합니다.
+ * 웹은 탭 메모리만 사용합니다. 어느 환경에서도 비밀번호를 저장하지 않습니다.
  */
-import { createContext, useContext, useRef, useState, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, useCallback, useEffect, type ReactNode } from 'react';
 import { Alert, Platform } from 'react-native';
-import { endSessionWithRefresh, login, logout, type LoginResult } from '../services/auth';
+import * as SecureStore from 'expo-secure-store';
+import { login, logout, type LoginResult } from '../services/auth';
+import { closeSession, openSession, restoreSession, type ClientSession, type RefreshStore } from '../services/authSession';
 import { clearKakaoWebFlow, getKakaoWebFlow } from '../services/kakao';
 import { detachPushDevice, pauseDeviceSync, resumeDeviceSync, stopExpiredSessionPush } from '../services/notificationApi';
 
+const loginKey = 'leren.login.v1';
+const mobileStore: RefreshStore | null = Platform.OS === 'android' || Platform.OS === 'ios' ? {
+  read: () => SecureStore.getItemAsync(loginKey),
+  write: value => SecureStore.setItemAsync(loginKey, value, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }),
+  remove: () => SecureStore.deleteItemAsync(loginKey),
+  onWriteError: () => Alert.alert('자동 로그인을 저장하지 못했어요', '현재 학습은 계속할 수 있어요. 앱을 다시 열면 로그인이 필요할 수 있어요.'),
+} : null;
+
+async function stopPreviousPush() {
+  try { await stopExpiredSessionPush(); }
+  catch {
+    Alert.alert('기기 알림을 확인해 주세요', '이 기기의 알림 해제를 확인하지 못했어요. 기기 설정에서 알림을 끌 수 있어요.');
+  }
+}
+
 interface AuthState {
-  session: LoginResult | null;
+  session: ClientSession | null;
+  restoration: 'checking' | 'failed' | 'retrying' | 'forgetting' | 'ready';
+  retryRestore: () => void;
+  forgetLogin: () => Promise<void>;
   sessionRevision: number;
   returningName?: string;
   signIn: (email: string, password: string) => Promise<void>;
   completeSignup: (result: LoginResult) => Promise<void>;
   startKakaoSignIn: () => Promise<void>;
   finishKakaoSignIn: () => Promise<void>;
-  signOut: () => Promise<void>;
+  signOut: (nickname?: string) => Promise<void>;
+  reauthenticate: () => Promise<void>;
 }
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<LoginResult | null>(null);
+  const [session, setSession] = useState<ClientSession | null>(null);
+  const [restoration, setRestoration] = useState<AuthState['restoration']>(mobileStore ? 'checking' : 'ready');
   const [sessionRevision, setSessionRevision] = useState(0);
   const [returningName, setReturningName] = useState<string>();
   const pending = useRef(false);
-  const currentSession = useRef<LoginResult | null>(null);
+  const currentSession = useRef<ClientSession | null>(null);
   const kakaoCompletion = useRef<Promise<void> | null>(null);
 
+  useEffect(() => {
+    if (!mobileStore || (restoration !== 'checking' && restoration !== 'retrying')) return;
+    let cancelled = false;
+    void restoreSession(mobileStore, stopPreviousPush).then(view => {
+      if (cancelled) return;
+      currentSession.current = view;
+      setSession(view);
+      if (view) setSessionRevision(1);
+      setRestoration('ready');
+    }, () => { if (!cancelled) setRestoration('failed'); });
+    return () => { cancelled = true; };
+  }, [restoration]);
+
+  const retryRestore = () => {
+    if (!pending.current && restoration === 'failed') setRestoration('retrying');
+  };
+  // 연결 실패 시에는 저장한 로그인을 유지합니다. 사용자가 직접 새 로그인을 선택할 때만 해제합니다.
+  const forgetLogin = async () => {
+    if (!mobileStore || pending.current || restoration !== 'failed') return;
+    pending.current = true;
+    setRestoration('forgetting');
+    try {
+      await mobileStore.remove();
+      await stopPreviousPush();
+      setRestoration('ready');
+    } catch {
+      setRestoration('failed');
+      Alert.alert('자동 로그인을 해제하지 못했어요', '기기 잠금을 해제한 뒤 다시 시도해 주세요.');
+    } finally { pending.current = false; }
+  };
+
   // 로그아웃은 서버의 전체 기기 해제를, 계정 전환은 이 설치의 기기 해제만 요청합니다.
-  const disconnectSession = useCallback(async (previous: LoginResult, reason: 'logout' | 'switch') => {
-    let retrySession = previous;
+  const disconnectSession = useCallback(async (previous: ClientSession, reason: 'logout' | 'switch') => {
     await pauseDeviceSync(previous.accessToken);
     try {
       const deactivate = reason === 'logout' ? logout : detachPushDevice;
-      const confirmed = await endSessionWithRefresh(previous, deactivate, rotated => { retrySession = rotated; });
-      if (!confirmed) {
-        try { await stopExpiredSessionPush(); }
-        catch (error) {
-          if (reason === 'switch') throw error;
-          Alert.alert('기기 알림을 확인해 주세요', '로그인 정보가 만료되어 이 기기의 알림 해제를 확인하지 못했어요. 기기 설정에서 알림을 끌 수 있어요.');
-        }
-      }
+      await closeSession(previous, deactivate, reason === 'logout' ? stopPreviousPush : stopExpiredSessionPush);
     } catch (error) {
-      // 토큰이 이미 회전한 뒤 요청이 실패해도 유효한 새 토큰으로 다시 시도합니다.
-      currentSession.current = retrySession;
-      setSession(retrySession);
-      resumeDeviceSync(retrySession.accessToken);
+      resumeDeviceSync(previous.accessToken);
       throw error;
     }
   }, []);
 
-  // 로그인이나 가입으로 받은 세션은 같은 초기화 경로를 거쳐 메모리에만 반영합니다.
+  // 로그인·가입·카카오가 모두 같은 세션을 시작하고, 계정이 바뀔 때만 하위 화면을 교체합니다.
   const startSession = useCallback(async (result: LoginResult) => {
     const previous = currentSession.current;
-    if (previous && previous.user.userId !== result.user.userId) await disconnectSession(previous, 'switch');
-    currentSession.current = result;
-    setSession(result);
+    if (previous) await disconnectSession(previous, 'switch');
+    const next = await openSession(result, mobileStore);
+    currentSession.current = next;
+    setSession(next);
     setSessionRevision(value => value + 1);
   }, [disconnectSession]);
 
@@ -108,21 +151,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally { pending.current = false; }
   };
 
-  const signOut = async () => {
+  const endSession = async (reason: 'logout' | 'switch', nickname?: string) => {
     if (!session) return;
     if (pending.current) throw new Error('인증 요청을 처리하고 있어요. 잠시 후 다시 시도해 주세요.');
     pending.current = true;
     try {
-      await disconnectSession(session, 'logout');
+      await disconnectSession(session, reason);
       kakaoCompletion.current = null;
-      setReturningName(session.user.nickname);
+      // 프로필을 편집한 뒤에는 로그인할 때의 옛 이름 대신 최근에 확인한 닉네임으로 인사합니다.
+      setReturningName(nickname?.trim() || session.user.nickname);
       currentSession.current = null;
       setSession(null);
       setSessionRevision((value) => value + 1);
     } finally { pending.current = false; }
   };
 
-  return <AuthContext.Provider value={{ session, returningName, sessionRevision, signIn, completeSignup, startKakaoSignIn, finishKakaoSignIn, signOut }}>{children}</AuthContext.Provider>;
+  // 만료된 세션에서 다시 로그인할 때는 이 기기만 분리해 다른 기기의 알림을 유지합니다.
+  const signOut = (nickname?: string) => endSession('logout', nickname);
+  const reauthenticate = () => endSession('switch');
+  return <AuthContext.Provider value={{ session, restoration, retryRestore, forgetLogin, returningName, sessionRevision, signIn, completeSignup, startKakaoSignIn, finishKakaoSignIn, signOut, reauthenticate }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

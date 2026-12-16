@@ -1,6 +1,7 @@
 
 /** 피그마 19-04: 나의 학습 */
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import Pressable from '../../components/common/MotionPressable';
 import { router } from 'expo-router';
 import Screen from '../../components/ui/Screen';
 import { Body, Heading, Row } from '../../components/ui/Primitives';

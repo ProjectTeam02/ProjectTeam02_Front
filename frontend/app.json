@@ -1,10 +1,10 @@
 {
   "expo": {
-    "name": "frontend",
+    "name": "Leren",
     "slug": "frontend",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/brand/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "com.leren.frontend.dev",
@@ -12,27 +12,37 @@
     },
     "android": {
       "package": "com.leren.frontend.dev",
-      "versionCode": 1,
+      "versionCode": 4,
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#143482",
+        "foregroundImage": "./assets/brand/adaptive.png",
+        "monochromeImage": "./assets/brand/monochrome.png"
       }
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/brand/favicon.png"
     },
     "plugins": [
       "expo-status-bar",
       "expo-router",
       "expo-font",
-      "expo-splash-screen",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#143482",
+          "image": "./assets/brand/launch.png",
+          "imageWidth": 148,
+          "resizeMode": "contain"
+        }
+      ],
       "expo-web-browser",
       "./plugins/withAndroidShortObjectPaths",
       "expo-asset",
       "expo-image",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        { "defaultChannel": "default" }
+      ],
       "expo-secure-store"
     ],
     "scheme": "leren",

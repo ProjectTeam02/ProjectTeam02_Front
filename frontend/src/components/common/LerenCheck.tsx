@@ -2,8 +2,8 @@
  * 복습 체크 UI. 선택값은 부모가 관리하고, 이 컴포넌트는 변경할 값을 onChange로 알립니다. 실제 복습 저장은 하지 않습니다.
  */
 import React from 'react';
+import Pressable from './MotionPressable';
 import {
-  Pressable,
   View,
   Text,
   StyleSheet,

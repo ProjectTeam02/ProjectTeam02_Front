@@ -5,7 +5,7 @@ import { backendRequest, memberDecoder } from '../src/services/backend.ts';
 import { topicsDecoder, stagesDecoder, stageDetailDecoder, conceptDecoder, questionDecoder, attemptDecoder, resultDecoder, submissionDecoder,
   LEARNING_PATHS, fetchTopics, startAttempt, fetchAttempt, fetchResult, submitLearningAnswer, submissionKey,
   quizStartRequest, growthDecoder, rewardHistoryDecoder, resultRewardsDecoder, abandonedAttemptDecoder } from '../src/services/learningApi.ts';
-import { REVIEW, bookmarkResult, reviewAttempt, reviewPage } from '../src/services/reviewApi.ts';
+import { REVIEW, bookmarkResult, loadAttemptItems, reserveGeneration, reserveOverview, reviewAttempt, reviewItemKey, reviewPage } from '../src/services/reviewApi.ts';
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const topic = { topicId: uuid(1), topicCode: 'INFLATION', topicNo: 1, title: '인플레이션', description: null };
 const stage = { stageId: uuid(2), topicId: uuid(1), stageCode: '1-1', stageNo: 1, stageType: 'NORMAL', title: '물가', description: null, progressStatus: 'NOT_STARTED', isUnlocked: true };
@@ -95,18 +95,97 @@ test('응시 포기는 서버 전용 경로로 본문 없이 전송되고 포기
   assert.equal(attemptDecoder(ended).status, 'ABANDONED');
   assert.throws(() => resultDecoder(ended));
 });
+// 오답 원문과 최신 미리보기의 버전이 달라질 수 있는 복습 목록 응답을 모의합니다.
+const preview = { questionId: question.id, question: question.title, conceptId: null,
+  choices: question.choices.map(choice => ({ choiceId: choice.id, content: choice.content })) };
+const reviewRow = { question: preview, conceptCode: 'C01', sourceStageId: stage.stageId,
+  firstReason: 'WRONG', isBookmarked: true, wrongCount: 2 };
+const notebook = row => ({ page: 1, size: 10, total: 1, items: [row] });
+
 test('복습 문항 미리보기는 노트의 본문과 보기, 오답 횟수와 북마크 상태를 보존한다', () => {
-  const source = { questionId: question.id, question: question.title, conceptId: null,
-    choices: question.choices.map(choice => ({ choiceId: choice.id, content: choice.content })) };
-  const [item] = reviewPage({ page: 1, size: 10, total: 1, items: [
-    { question: source, conceptCode: 'C01', sourceStageId: stage.stageId, firstReason: 'WRONG', isBookmarked: true, wrongCount: 2 },
-  ] }).items;
+  const [item] = reviewPage(notebook(reviewRow)).items;
+  assert.equal(reviewItemKey(item), question.id);
   assert.equal(item.title, question.title);
   assert.deepEqual(item.choices, question.choices);
   assert.equal(item.bookmarked, true);
   assert.equal(item.wrongCount, 2);
   assert.equal(REVIEW.bookmark(item.questionId), `/api/v1/questions/${question.id}/bookmark`);
   assert.deepEqual(bookmarkResult({ bookmarked: false }), { bookmarked: false });
+});
+test('같은 복습 행에서 북마크로 최신 문항이 바뀌어도 복귀 키는 유지하고 실제 오답 버전으로 응시한다', async t => {
+  const originalQuestionId = uuid(40);
+  const row = { ...reviewRow, reviewItemId: uuid(41), originalQuestionId };
+  const [item] = reviewPage(notebook(row)).items;
+  const [updated] = reviewPage(notebook({ ...row, question: { ...preview, questionId: originalQuestionId } })).items;
+  assert.notEqual(item.questionId, updated.questionId);
+  assert.equal(reviewItemKey(item), row.reviewItemId);
+  assert.equal(reviewItemKey(updated), reviewItemKey(item));
+  assert.equal(reviewItemKey(reviewPage(notebook({ ...reviewRow, originalQuestionId })).items[0]), originalQuestionId);
+  assert.throws(() => reviewPage(notebook({ ...row, reviewItemId: 'invalid' })));
+
+  const data = { reviewAttemptId: uuid(42), reviewType: 'SINGLE', status: 'IN_PROGRESS',
+    questionCount: 1, submittedCount: 0, correctCount: 0, answers: [] };
+  const sent = t.mock.method(globalThis, 'fetch', async () => Response.json({ success: true, data }, { status: 201 }));
+  const result = await backendRequest('test', REVIEW.originalStart(item.originalQuestionId), reviewAttempt, { method: 'POST' });
+  assert.equal(result.reviewType, 'SINGLE');
+  assert.equal(reviewAttempt({ ...data, reviewType: null }).reviewType, null);
+  const [url, options] = sent.mock.calls[0].arguments;
+  assert.equal(new URL(url).pathname, `/api/v1/reviews/items/${originalQuestionId}/attempts`);
+  assert.equal(options.method, 'POST');
+  assert.equal(options.body, undefined);
+});
+test('다른 버전의 원문에는 최신 문항의 북마크만 공유하고 본문과 보기는 대체하지 않는다', async t => {
+  const originalId = uuid(40);
+  const data = notebook({ ...reviewRow, reviewItemId: uuid(41), originalQuestionId: originalId });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ success: true, data }));
+  const { items, bookmarks } = await loadAttemptItems('test', [originalId, question.id], new AbortController().signal);
+  assert.equal(bookmarks[originalId], true);
+  assert.equal(bookmarks[question.id], true);
+  assert.equal(items[originalId], undefined);
+  assert.deepEqual(items[question.id].choices, question.choices);
+});
+test('예비 문항 미보유·철회·소진을 구별하고 서버의 진행 중 응시와 다음 문항을 복원한다', () => {
+  const base = { conceptId: uuid(43), preparedCount: 0, completedCount: 0, progressPercent: 0, isComplete: false,
+    state: 'EMPTY', reviewAttemptId: null, nextQuestion: null };
+  assert.equal(reserveOverview(base).state, 'EMPTY');
+  assert.equal(reserveOverview({ ...base, state: 'UNAVAILABLE' }).state, 'UNAVAILABLE');
+  const done = reserveOverview({ ...base, preparedCount: 2, completedCount: 2, progressPercent: 100, isComplete: true, state: 'EXHAUSTED' });
+  assert.deepEqual([done.state, done.completed, done.prepared, done.progress, done.isComplete], ['EXHAUSTED', 2, 2, 100, true]);
+  const resumed = reserveOverview({ ...base, state: 'AVAILABLE', preparedCount: 3, completedCount: 1, progressPercent: 33,
+    reviewAttemptId: uuid(44), nextQuestion: { ...preview, conceptId: base.conceptId } });
+  assert.equal(resumed.attemptId, uuid(44));
+  assert.equal(resumed.conceptId, base.conceptId);
+  assert.equal(resumed.progress, 33);
+  assert.equal(resumed.nextQuestion.questionId, question.id);
+  for (const invalid of [{ preparedCount: -1 }, { completedCount: 1 }, { progressPercent: 101 }, { progressPercent: 0.5 },
+    { state: 'UNKNOWN' }, { isComplete: 'false' }, { conceptId: 'invalid' }]) {
+    assert.throws(() => reserveOverview({ ...base, ...invalid }));
+  }
+});
+test('추가 문제는 원문별 경로와 중복 방지 키로 요청하고 생성·검수·승인·실패 상태를 확인한다', async t => {
+  process.env.EXPO_PUBLIC_AI_REQUESTS_ENABLED = 'true';
+  const originalId = uuid(40);
+  const job = { requestId: uuid(45), conceptId: uuid(43), status: 'ACCEPTED', questionCount: 0, failureCode: null };
+  const sent = t.mock.method(globalThis, 'fetch', async () => Response.json({ success: true, data: { job } }, { status: 202 }));
+  const result = await backendRequest('test', REVIEW.reserveGeneration(originalId), reserveGeneration,
+    { method: 'POST', idempotencyKey: uuid(46) });
+  assert.equal(result.status, 'ACCEPTED');
+  assert.equal(result.conceptId, job.conceptId);
+  assert.equal(result.count, 0);
+  const [url, options] = sent.mock.calls[0].arguments;
+  const reservePath = `/api/v1/reviews/items/${originalId}/reserve`;
+  assert.equal(REVIEW.reserve(originalId), reservePath);
+  assert.equal(REVIEW.reserveStart(originalId), `${reservePath}/attempts`);
+  assert.equal(new URL(url).pathname, `${reservePath}/generation`);
+  assert.equal(options.headers['Idempotency-Key'], uuid(46));
+  assert.equal(options.body, undefined);
+  assert.equal(reserveGeneration({ job: null }), null);
+  for (const status of ['GENERATING', 'PENDING_REVIEW', 'READY', 'FAILED']) {
+    assert.equal(reserveGeneration({ job: { ...job, status } }).status, status);
+  }
+  for (const invalid of [{ status: 'UNKNOWN' }, { questionCount: -1 }, { questionCount: 1.5 }, { conceptId: null }]) {
+    assert.throws(() => reserveGeneration({ job: { ...job, ...invalid } }));
+  }
 });
 test('추천과 예정 임무는 정식 시작 경로를 사용하고 재개·교체 시 서버가 돌려준 응시를 연다', async t => {
   const missionId = uuid(30);

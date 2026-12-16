@@ -1,7 +1,9 @@
 /** Figma 21-01~21-07 전용 UI. 공통 버튼/색상과 실제 서버 데이터를 사용합니다. */
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+import Pressable from '../common/MotionPressable';
+import BottomSheet from '../ui/BottomSheet';
 import { router } from 'expo-router';
 import LerenButton from '../common/LerenButton';
 import { ApiStatus } from '../ui/ApiStatus';
@@ -13,7 +15,7 @@ import type { Stage, Topic } from '../../services/learningApi';
 import type { CalendarTarget } from '../../services/calendarTargets';
 import { dateLabel, durationLabel, monthCells, moveMonth, seoulTime, two, type CalendarMark } from '../../services/calendarUtils';
 
-export type Draft = { id: string | null; date: string; goal: string; planType: 'NEW_LEARNING' | 'REVIEW'; topicId: string | null; target: CalendarTarget | null };
+export type Draft = { id: string | null; date: string; goal: string; planType: 'NEW_LEARNING' | 'REVIEW'; topicId: string | null; topicTitle: string; target: CalendarTarget | null };
 const C = COLORS;
 const BLUE = C.primary;
 export const Panel = ({ children }: { children: ReactNode }) => <View style={s.panel}>{children}</View>;
@@ -50,27 +52,61 @@ export function CalendarDayDetail({day,onBack}:{day:CalendarDay;onBack:()=>void}
   {day.learningRecords.length===0&&<Panel><Hint>해당 날짜에 완료한 학습 기록이 없어요.</Hint></Panel>}
   <LerenButton title="달력으로 돌아가기" variant="secondary" onPress={onBack}/></>;
 }
-function FieldButton({label,value,onPress,disabled}:{label:string;value:string;onPress:()=>void;disabled:boolean}) {return <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value}`} disabled={disabled} onPress={onPress} style={s.input}><Text style={[s.body,s.flex]}>{value}</Text><Text style={s.chevron}>⌄</Text></Pressable>;}
-export function CalendarPlanForm({draft,topics,stages,busy,error,onChange,onTopic,onStage,onSave,onCancel,onDelete}:{draft:Draft;topics:ApiResource<{items:Topic[]}>;stages:ApiResource<{topic:Topic;items:Stage[]}>;busy:boolean;error:string;onChange:(d:Draft)=>void;onTopic:(id:string)=>void;onStage:(id:string)=>void;onSave:()=>void;onCancel:()=>void;onDelete:()=>void}) {
-  const [picker,setPicker]=useState<'date'|'target'|null>(null),[pickerMonth,setPickerMonth]=useState(draft.date.slice(0,7));
+function FieldButton({label,value,onPress,disabled}:{label:string;value:string;onPress:()=>void;disabled:boolean}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${value}`} accessibilityState={{disabled}}
+    disabled={disabled} onPress={onPress} style={[s.input, disabled && { backgroundColor: C.soft }]}>
+    <Text style={[s.body,s.flex,disabled && { color: C.muted }]}>{value}</Text>
+    {!disabled && <Text style={s.chevron}>⌄</Text>}
+  </Pressable>;
+}
+export function CalendarPlanForm({draft,topics,stages,busy,error,onChange,onTopic,onStage,onSave,onCancel,onDelete}:{draft:Draft;topics:ApiResource<{items:Topic[]}>;stages:ApiResource<{topic:Topic;items:Stage[]}>;busy:boolean;error:string;onChange:(d:Draft)=>void;onTopic:(topic:Topic)=>void;onStage:(id:string)=>void;onSave:()=>void;onCancel:()=>void;onDelete:()=>void}) {
+  const [picker,setPicker]=useState<'date'|'topic'|'stage'|null>(null),[pickerMonth,setPickerMonth]=useState(draft.date.slice(0,7));
   const close=()=>setPicker(null);
   return <>
     <Label>학습 날짜</Label><FieldButton label="학습 날짜" value={draft.date.replace(/-/g,'.')} disabled={busy} onPress={()=>{setPickerMonth(draft.date.slice(0,7));setPicker('date');}}/><Hint>공부할 날짜를 선택해 주세요</Hint>
-    <Label>학습 주제</Label><FieldButton label="학습 주제" value={draft.target?.label??'학습 주제와 단계 선택'} disabled={busy} onPress={()=>setPicker('target')}/><Hint>학습할 단계를 선택해 주세요</Hint>
+    <Label>학습 주제</Label>
+    <FieldButton label="학습 주제" value={draft.topicTitle || '학습 주제 선택'} disabled={busy} onPress={()=>setPicker('topic')}/>
+    <Label>학습 단계</Label>
+    <FieldButton label="학습 단계" value={draft.target?.label || (draft.topicId ? '학습 단계 선택' : '학습 주제를 먼저 선택해 주세요')}
+      disabled={busy || !draft.topicId} onPress={()=>setPicker('stage')}/>
     <View style={s.typeRow}>{(['NEW_LEARNING','REVIEW'] as const).map(t=><Pressable key={t} accessibilityRole="button" accessibilityState={{selected:draft.planType===t}} disabled={busy} onPress={()=>onChange({...draft,planType:t})} style={[s.typeButton,draft.planType===t&&s.typeActive]}><Text style={[s.typeText,draft.planType===t&&s.typeActiveText]}>{t==='REVIEW'?'복습':'새 학습'}</Text></Pressable>)}</View>
     <Label>나의 목표</Label><TextInput accessibilityLabel="나의 목표" value={draft.goal} onChangeText={goal=>onChange({...draft,goal})} editable={!busy} placeholder="학습 목표를 입력해 주세요" placeholderTextColor={C.muted} style={[s.input,s.goal]}/><Hint>필수 사항 · 1~30자 ({[...draft.goal.trim()].length}/30)</Hint>
     {!!error&&<Notice tone="error">{error}</Notice>}
     <LerenButton title={draft.id?'변경 내용 저장':'일정 저장'} disabled={busy||!draft.target} loading={busy} onPress={onSave}/>
     <LerenButton title={draft.id?'일정 삭제':'취소'} variant="secondary" disabled={busy} onPress={draft.id?onDelete:onCancel}/>
-    <Modal transparent visible={picker!==null} animationType="fade" onRequestClose={close}><View style={s.overlay}><View style={s.modal}>
-      <Text style={s.monthTitle}>{picker==='date'?'학습 날짜 선택':'학습 주제 및 단계 선택'}</Text>
-      {picker==='date'?<MonthlyCalendar picker month={pickerMonth} date={draft.date} onMonth={setPickerMonth} onDate={date=>{onChange({...draft,date});close();}}/>:<ScrollView style={s.options} keyboardShouldPersistTaps="handled"><Label>학습 주제</Label><ApiStatus resource={topics} label="학습 주제"/>{topics.data?.items.length===0&&<Hint>공개된 학습 주제가 없어요.</Hint>}{topics.data?.items.map(t=><Pressable key={t.topicId} accessibilityRole="button" accessibilityState={{selected:draft.topicId===t.topicId}} onPress={()=>onTopic(t.topicId)} style={[s.option,draft.topicId===t.topicId&&s.typeActive]}><Text style={s.body}>{t.title}</Text></Pressable>)}
-      {!!draft.topicId&&<><Label>학습 단계</Label><ApiStatus resource={stages} label="학습 단계"/>{stages.data?.items.length===0&&<Hint>공개된 학습 단계가 없어요.</Hint>}{stages.data?.items.map(stage=><Pressable key={stage.stageId} accessibilityRole="button" accessibilityState={{selected:draft.target?.stageId===stage.stageId}} style={[s.option,draft.target?.stageId===stage.stageId&&s.typeActive]} onPress={()=>{onStage(stage.stageId);close();}}><Text style={s.body}>{stage.title}{stage.stageType==='BOSS'?' · BOSS':''}</Text></Pressable>)}</>}</ScrollView>}
-      <LerenButton title="닫기" variant="secondary" onPress={close}/>
-    </View></View></Modal>
+    {/* 세 항목은 한 번 누르면 폼에 바로 반영한다. 실제 일정 저장은 폼의 저장 버튼에서만 한다. */}
+    <BottomSheet visible={picker!==null} title={picker==='date'?'학습 날짜 선택':picker==='topic'?'학습 주제 선택':'학습 단계 선택'} onClose={close}>
+      {picker==='date'?<MonthlyCalendar picker month={pickerMonth} date={draft.date} onMonth={setPickerMonth}
+        onDate={date=>{onChange({...draft,date});close();}}/>:picker==='topic'?<>
+        <ApiStatus resource={topics} label="학습 주제"/>
+        {topics.data?.items.length===0&&<Hint>공개된 학습 주제가 없어요.</Hint>}
+        {topics.data?.items.map(t=><Pressable key={t.topicId} accessibilityRole="button"
+          accessibilityState={{selected:draft.topicId===t.topicId}} onPress={()=>{onTopic(t);close();}}
+          style={[s.option,draft.topicId===t.topicId&&s.typeActive]}>
+          <Text style={s.body}>{t.title}</Text>
+        </Pressable>)}
+      </>:picker==='stage'&&<>
+        <Hint>{draft.topicTitle}</Hint>
+        <ApiStatus resource={stages} label="학습 단계"/>
+        {stages.data?.items.length===0&&<Hint>공개된 학습 단계가 없어요.</Hint>}
+        {stages.data?.items.map(stage=><Pressable key={stage.stageId} accessibilityRole="button"
+          accessibilityState={{selected:draft.target?.stageId===stage.stageId}}
+          style={[s.option,draft.target?.stageId===stage.stageId&&s.typeActive]}
+          onPress={()=>{onStage(stage.stageId);close();}}>
+          <Text style={s.body}>{stage.title}{stage.stageType==='BOSS'?' · BOSS':''}</Text>
+        </Pressable>)}
+      </>}
+    </BottomSheet>
   </>;
 }
-export function CalendarDeleteDialog({visible,busy,error,onConfirm,onCancel}:{visible:boolean;busy:boolean;error:string;onConfirm:()=>void;onCancel:()=>void}) {return <Modal transparent visible={visible} animationType="fade" onRequestClose={()=>{if(!busy)onCancel();}}><View style={s.overlay}><View style={s.modal}><Text style={s.monthTitle}>이 일정을 삭제할까요?</Text><Hint>예정된 일정만 삭제돼요. 이미 완료한 학습 기록은 남아 있어요.</Hint>{!!error&&<Notice tone="error">{error}</Notice>}<LerenButton title="일정 삭제" loading={busy} disabled={busy} onPress={onConfirm}/><LerenButton title="유지하기" variant="secondary" disabled={busy} onPress={onCancel}/></View></View></Modal>;}
+export function CalendarDeleteDialog({visible,busy,error,onConfirm,onCancel}:{visible:boolean;busy:boolean;error:string;onConfirm:()=>void;onCancel:()=>void}) {
+  return <BottomSheet visible={visible} title="이 일정을 삭제할까요?" onClose={onCancel} busy={busy}>
+    <Hint>예정된 일정만 삭제돼요. 이미 완료한 학습 기록은 남아 있어요.</Hint>
+    {!!error&&<Notice tone="error">{error}</Notice>}
+    <LerenButton title="일정 삭제" loading={busy} disabled={busy} onPress={onConfirm}/>
+    <LerenButton title="유지하기" variant="secondary" disabled={busy} onPress={onCancel}/>
+  </BottomSheet>;
+}
 const s=StyleSheet.create({
-  flex:{flex:1,gap:4},group:{gap:10},panel:{borderWidth:1,borderColor:C.line,borderRadius:14,backgroundColor:C.surface,padding:14,gap:7},stats:{flexDirection:'row',alignItems:'center',paddingVertical:12},stat:{flex:1,alignItems:'center',gap:2,paddingHorizontal:5},statRight:{borderLeftWidth:1,borderColor:C.line},statValue:{...TYPOGRAPHY.heading,color:BLUE,textAlign:'center'},label:{...TYPOGRAPHY.label,color:C.ink},hint:{...TYPOGRAPHY.micro,color:C.muted},body:{...TYPOGRAPHY.small,color:C.ink},calendar:{padding:10,gap:8},monthHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},monthTitle:{...TYPOGRAPHY.heading,color:C.ink},arrows:{flexDirection:'row'},arrow:{minWidth:36,minHeight:44,alignItems:'center',justifyContent:'center'},arrowText:{fontSize:24,color:BLUE},grid:{flexDirection:'row',flexWrap:'wrap'},cell:{width:'14.285714%',alignItems:'center',justifyContent:'center',paddingVertical:2},week:{...TYPOGRAPHY.micro,color:C.muted},date:{width:'94%',minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:9,borderWidth:1,borderColor:'transparent',gap:3},dateText:{...TYPOGRAPHY.small,color:C.ink},dateActive:{color:BLUE,fontWeight:'700'},completed:{backgroundColor:C.soft},planned:{borderColor:C.line},selected:{borderColor:BLUE,borderWidth:1.5},dots:{minHeight:8,flexDirection:'row',gap:4,alignItems:'center'},dot:{width:7,height:7,borderRadius:4,borderWidth:1,borderColor:BLUE,backgroundColor:C.surface},dotFilled:{backgroundColor:BLUE},legend:{flexDirection:'row',alignItems:'center',gap:5,flexWrap:'wrap'},summary:{flexDirection:'row',alignItems:'center'},chevron:{fontSize:20,color:BLUE},successPanel:{backgroundColor:C.soft,borderColor:C.soft,flexDirection:'row',alignItems:'center'},check:{width:36,height:36,borderRadius:18,backgroundColor:C.surface,alignItems:'center',justifyContent:'center'},input:{borderWidth:1,borderColor:C.line,borderRadius:10,minHeight:50,paddingHorizontal:13,paddingVertical:10,flexDirection:'row',alignItems:'center',backgroundColor:C.surface},goal:{...TYPOGRAPHY.body,color:C.ink},typeRow:{flexDirection:'row',gap:8},typeButton:{flex:1,minHeight:44,borderWidth:1,borderColor:C.line,borderRadius:10,alignItems:'center',justifyContent:'center'},typeActive:{backgroundColor:C.soft,borderColor:C.soft},typeText:{...TYPOGRAPHY.small,color:C.muted},typeActiveText:{color:BLUE,fontWeight:'700'},overlay:{flex:1,backgroundColor:'rgba(24,40,66,0.40)',justifyContent:'center',alignItems:'center',padding:20},modal:{width:'100%',maxWidth:420,maxHeight:'90%',backgroundColor:C.surface,borderRadius:16,padding:18,gap:12},options:{flexGrow:0,maxHeight:360},option:{borderRadius:8,padding:12,marginVertical:3,borderWidth:1,borderColor:C.line}
+  flex:{flex:1,gap:4},group:{gap:10},panel:{borderWidth:1,borderColor:C.line,borderRadius:14,backgroundColor:C.surface,padding:14,gap:7},stats:{flexDirection:'row',alignItems:'center',paddingVertical:12},stat:{flex:1,alignItems:'center',gap:2,paddingHorizontal:5},statRight:{borderLeftWidth:1,borderColor:C.line},statValue:{...TYPOGRAPHY.heading,color:BLUE,textAlign:'center'},label:{...TYPOGRAPHY.label,color:C.ink},hint:{...TYPOGRAPHY.micro,color:C.muted},body:{...TYPOGRAPHY.small,color:C.ink},calendar:{padding:10,gap:8},monthHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},monthTitle:{...TYPOGRAPHY.heading,color:C.ink},arrows:{flexDirection:'row'},arrow:{minWidth:36,minHeight:44,alignItems:'center',justifyContent:'center'},arrowText:{fontSize:24,color:BLUE},grid:{flexDirection:'row',flexWrap:'wrap'},cell:{width:'14.285714%',alignItems:'center',justifyContent:'center',paddingVertical:2},week:{...TYPOGRAPHY.micro,color:C.muted},date:{width:'94%',minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:9,borderWidth:1,borderColor:'transparent',gap:3},dateText:{...TYPOGRAPHY.small,color:C.ink},dateActive:{color:BLUE,fontWeight:'700'},completed:{backgroundColor:C.soft},planned:{borderColor:C.line},selected:{borderColor:BLUE,borderWidth:1.5},dots:{minHeight:8,flexDirection:'row',gap:4,alignItems:'center'},dot:{width:7,height:7,borderRadius:4,borderWidth:1,borderColor:BLUE,backgroundColor:C.surface},dotFilled:{backgroundColor:BLUE},legend:{flexDirection:'row',alignItems:'center',gap:5,flexWrap:'wrap'},summary:{flexDirection:'row',alignItems:'center'},chevron:{fontSize:20,color:BLUE},successPanel:{backgroundColor:C.soft,borderColor:C.soft,flexDirection:'row',alignItems:'center'},check:{width:36,height:36,borderRadius:18,backgroundColor:C.surface,alignItems:'center',justifyContent:'center'},input:{borderWidth:1,borderColor:C.line,borderRadius:10,minHeight:50,paddingHorizontal:13,paddingVertical:10,flexDirection:'row',alignItems:'center',backgroundColor:C.surface},goal:{...TYPOGRAPHY.body,color:C.ink},typeRow:{flexDirection:'row',gap:8},typeButton:{flex:1,minHeight:44,borderWidth:1,borderColor:C.line,borderRadius:10,alignItems:'center',justifyContent:'center'},typeActive:{backgroundColor:C.soft,borderColor:C.soft},typeText:{...TYPOGRAPHY.small,color:C.muted},typeActiveText:{color:BLUE,fontWeight:'700'},option:{borderRadius:8,padding:12,marginVertical:3,borderWidth:1,borderColor:C.line}
 });

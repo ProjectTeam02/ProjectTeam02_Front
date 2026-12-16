@@ -1,13 +1,18 @@
 /** 공통 화면 틀: 안전 영역, 키보드 회피, 본문 스크롤과 5개 하단 탭을 관리합니다. */
-import type { ComponentRef, ReactNode, Ref } from 'react';
+import { useMemo, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { ChevronLeft } from 'lucide-react-native';
 import { Notice } from './Primitives';
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ScrollViewProps, type ViewStyle } from 'react-native';
+import { Animated, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ScrollViewProps, type ViewStyle } from 'react-native';
+import Pressable from '../common/MotionPressable';
+import { activeTab, returnToTab, ScreenTransition, tabRoutes, useTabMotion } from './NavigationMotion';
+import { useScreenBack } from '../../hooks/useScreenBack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useNavigation, usePathname } from 'expo-router';
 import { COLORS, LAYOUT, TYPOGRAPHY } from '../../constants/theme';
 
 interface ScreenProps {
+  interceptBack?: boolean;
+  onTabPress?: (path: string, navigate: () => void) => void;
   title: string; children: ReactNode; back?: boolean; tabs?: boolean;
   illustratedStage?: boolean; footer?: ReactNode; scroll?: boolean; right?: ReactNode; onBack?: () => void; preview?: boolean;
   scrollRef?: Ref<ComponentRef<typeof ScrollView>>; onContentSizeChange?: ScrollViewProps['onContentSizeChange']; }
@@ -42,7 +47,8 @@ const bodySpacing: Record<string, ViewStyle> = {
   '/explore': { paddingHorizontal: 12, paddingTop: 0, paddingBottom: 12, gap: 7 },
 };
 
-export default function Screen({ title, children, back = true, tabs = false, footer, scroll = true, right, onBack, illustratedStage = false, preview = false, scrollRef, onContentSizeChange }: ScreenProps) {
+export default function Screen({ title, children, back = true, tabs = false, footer, scroll = true, right, onBack, interceptBack = false, onTabPress, illustratedStage = false, preview = false, scrollRef, onContentSizeChange }: ScreenProps) {
+  const allowTabNavigation = useScreenBack(interceptBack, onBack);
   const pathname = usePathname();
   const navigation = useNavigation();
   const { width } = useWindowDimensions();
@@ -71,49 +77,73 @@ export default function Screen({ title, children, back = true, tabs = false, foo
   const showPreview = preview;
   // 홈은 탭을 오가는 동안 복귀 경로로 남기고, 튜터는 들어온 화면을 그대로 보존합니다.
   const openTab = (path: (typeof TABS)[number]['path']) => {
-    if (pathname === path) return;
-    if (path === '/home' || pathname === '/tutor') router.dismissTo(path);
-    else if (pathname === '/home' || path === '/tutor') router.push(path);
-    else router.replace(path);
+    const navigate = () => {
+      if (pathname === path) return;
+      const stack = navigation.getState();
+      allowTabNavigation();
+      if (pathname === '/home' || path === '/tutor') router.push(path);
+      else if (path !== '/home' && tabRoutes.some(tab => '/' + tab === pathname)
+        && stack?.index === 1 && stack.routes[0]?.name === 'home') router.replace(path);
+      else returnToTab(path);
+    };
+    if (onTabPress) onTabPress(path, navigate);
+    else navigate();
   };
   const body = <View style={[styles.content, bodySpacing[pathname], illustratedStage && styles.stageContent, !scroll && styles.flex]}>{showPreview ? <Notice>미리보기 · 이 화면의 활동은 회원 기록이나 보상에 반영되지 않아요.</Notice> : null}{children}</View>;
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={[styles.phone, width >= LAYOUT.wideViewport && styles.widePhone]}>
-          {!!title && <View style={[styles.header, headerSpacing]}>
-            {back && (
-              <Pressable onPress={goBack} accessibilityRole="button" accessibilityLabel="뒤로가기" hitSlop={8}
-                style={[styles.back, illustrated && styles.mapBack, illustrated && styles.exploreBack]}
-              >
-                {illustrated ? <ChevronLeft size={23} color="#131E46" strokeWidth={2.35} /> : <Text style={styles.chevron}>‹</Text>}
-              </Pressable>
-            )}
-            <Text style={[styles.title, illustrated && styles.exploreTitle]} accessibilityRole="header">{title}</Text>
-            {right ?? (['/lesson', '/review'].includes(pathname) ? <Image source={book} style={styles.headerIcon} accessible={false} /> : null)}
-          </View>}
-          {!!title && tabs && !illustrated && <View style={styles.headerRule} />}
-          {scroll ? <ScrollView ref={scrollRef} onContentSizeChange={onContentSizeChange} style={styles.flex} contentContainerStyle={styles.grow} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>{body}</ScrollView> : body}
-          {footer && <View style={[styles.footer, illustrated && styles.mapFooter, pathname === '/tutor' && styles.tutorFooter]}>{footer}</View>}
-          {tabs && <View style={styles.tabs}>
-            {TABS.map(tab => {
-              const active = pathname === tab.path || (tab.path === '/mypage' && ['/wardrobe', '/shop', '/settings', '/notifications', '/profile', '/statistics', '/calendar', '/learning-detail', '/jobs'].includes(pathname)) || (tab.path === '/explore' && ['/steps', '/lesson', '/quiz', '/result'].includes(pathname));
-              // 하위 학습 화면도 탐험 탭을 강조하지만, 탭을 누르면 탐험 목록으로 돌아가야 합니다.
-              return (
-                <Pressable key={tab.path} accessibilityRole="tab" accessibilityLabel={tab.label} aria-selected={active} onPress={() => openTab(tab.path)} style={styles.tab}>
-                  <View style={[styles.iconSlot, active && styles.selectedTab]}>
-                    <Image source={active ? tab.selected : tab.icon} resizeMode="contain"
-                      style={[styles.tabIcon, active && tab.path === '/mypage' && { tintColor: COLORS.primary }]} accessible={false} />
-                  </View>
-                  <Text style={[styles.tabLabel, active && styles.active]}>{tab.label}</Text>
+          <ScreenTransition>
+            {!!title && <View style={[styles.header, headerSpacing]}>
+              {back && (
+                <Pressable onPress={goBack} accessibilityRole="button" accessibilityLabel="뒤로가기" hitSlop={8}
+                  style={[styles.back, illustrated && styles.mapBack, illustrated && styles.exploreBack]}
+                >
+                  {illustrated ? <ChevronLeft size={23} color="#131E46" strokeWidth={2.35} /> : <Text style={styles.chevron}>‹</Text>}
                 </Pressable>
-              );
-            })}
-          </View>}
+              )}
+              <Text style={[styles.title, illustrated && styles.exploreTitle]} accessibilityRole="header">{title}</Text>
+              {right ?? (['/lesson', '/review'].includes(pathname) ? <Image source={book} style={styles.headerIcon} accessible={false} /> : null)}
+            </View>}
+            {!!title && tabs && !illustrated && <View style={styles.headerRule} />}
+            {scroll ? <ScrollView ref={scrollRef} onContentSizeChange={onContentSizeChange} style={styles.flex} contentContainerStyle={styles.grow} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>{body}</ScrollView> : body}
+            {footer && <View style={[styles.footer, illustrated && styles.mapFooter, pathname === '/tutor' && styles.tutorFooter]}>{footer}</View>}
+          </ScreenTransition>
+          {tabs && <BottomTabs selected={activeTab(pathname)} onPress={openTab} />}
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
+}
+/** 표시 배경은 아이콘 뒤에서 가로로 이동하고 선택한 아이콘만 한 번 튀어 오릅니다. */
+function BottomTabs({ selected, onPress }: { selected: number; onPress: (path: (typeof TABS)[number]['path']) => void }) {
+  const { width } = useWindowDimensions();
+  const [layoutWidth, setWidth] = useState(0);
+  const barWidth = layoutWidth || (width >= LAYOUT.wideViewport ? LAYOUT.contentMaxWidth : width);
+  const cell = (barWidth - 24) / TABS.length;
+  const motion = useTabMotion();
+  const offset = useMemo(() => Animated.multiply(motion.position, cell), [cell, motion]);
+  const pop = useMemo(() => motion.pop.interpolate({
+    inputRange: [0, 0.65, 1], outputRange: [0.85, 1.06, 1],
+  }), [motion]);
+  return <View style={styles.tabs} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
+    {selected >= 0 && <Animated.View pointerEvents="none" style={[styles.selectedTab, {
+      left: 12 + (cell - 48) / 2, transform: [{ translateX: offset }],
+    }]} />}
+    {TABS.map((tab, index) => {
+      const active = index === selected;
+      return <Pressable key={tab.path} accessibilityRole="tab" accessibilityLabel={tab.label}
+        aria-selected={active} onPress={() => onPress(tab.path)} style={styles.tab}>
+        <View style={styles.iconSlot}>
+          <Animated.Image source={active ? tab.selected : tab.icon} resizeMode="contain"
+            style={[styles.tabIcon, active && { transform: [{ scale: pop }] },
+              active && tab.path === '/mypage' && { tintColor: COLORS.primary }]} accessible={false} />
+        </View>
+        <Text style={[styles.tabLabel, active && styles.active]}>{tab.label}</Text>
+      </Pressable>;
+    })}
+  </View>;
 }
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.surface }, flex: { flex: 1 }, grow: { flexGrow: 1 },
@@ -145,6 +175,6 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', minHeight: LAYOUT.tabsHeight, paddingTop: 12, paddingBottom: 11, paddingHorizontal: 12, borderTopWidth: 1, borderColor: COLORS.line, backgroundColor: COLORS.surface },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, minHeight: 44 },
   iconSlot: { width: 48, maxWidth: '100%', minHeight: 26, alignItems: 'center', justifyContent: 'center', borderRadius: 13 },
-  selectedTab: { backgroundColor: COLORS.soft },
+  selectedTab: { backgroundColor: COLORS.soft, position: 'absolute', top: 12, width: 48, height: 26, borderRadius: 13 },
   tabLabel: { ...TYPOGRAPHY.micro, color: COLORS.muted }, active: { color: COLORS.primary },
 });

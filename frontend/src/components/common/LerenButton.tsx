@@ -3,8 +3,8 @@
  */
 import React, { type ReactNode } from 'react';
 import type { PressableProps, StyleProp, TextStyle, ViewStyle } from 'react-native';
+import Pressable from './MotionPressable';
 import {
-  Pressable,
   Text,
   ActivityIndicator,
   View,

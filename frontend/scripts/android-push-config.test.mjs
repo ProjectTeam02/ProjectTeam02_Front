@@ -20,15 +20,32 @@ test('Android 설정 파일이 있는 빌드만 Firebase Gradle 플러그인과 
   });
   fs.copyFileSync(new URL('../app.config.js', import.meta.url), configPath);
   const configure = require(configPath);
-  const previous = process.env.GOOGLE_SERVICES_JSON;
-  t.after(() => { if (previous === undefined) delete process.env.GOOGLE_SERVICES_JSON; else process.env.GOOGLE_SERVICES_JSON = previous; });
-  delete process.env.GOOGLE_SERVICES_JSON;
+  for (const key of ['GOOGLE_SERVICES_JSON', 'EAS_BUILD_PROFILE', 'EAS_BUILD_PLATFORM']) {
+    const previous = process.env[key];
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+    delete process.env[key];
+  }
   const config = { android: { package: 'test.leren.mobile' }, extra: { eas: { projectId: 'test' } } };
   const plain = configure({ config });
   assert.equal(plain.extra.androidPushConfigured, false);
   assert.equal(GoogleServices.getGoogleServicesFilePath(plain), null);
   assert.equal(GoogleServices.applyPlugin(plain, 'dependencies { }'), 'dependencies { }');
-  const client = JSON.stringify({ client: [{ client_info: { android_client_info: { package_name: config.android.package } } }] });
+  // 비밀 파일을 받기 전 로컬 평가와 개발 빌드는 허용하되, 배포 APK에는 누락을 허용하지 않습니다.
+  process.env.EAS_BUILD_PROFILE = 'development';
+  process.env.EAS_BUILD_PLATFORM = 'android';
+  assert.equal(configure({ config }).extra.androidPushConfigured, false);
+  process.env.EAS_BUILD_PROFILE = 'apk';
+  assert.throws(() => configure({ config }), /production의 GOOGLE_SERVICES_JSON/);
+  const android = { android_client_info: { package_name: config.android.package }, mobilesdk_app_id: '1:123:android:abc' };
+  const firebase = {
+    project_info: { project_number: '123', project_id: 'test' },
+    client: [{ client_info: android, api_key: [{ current_key: 'mock' }] }],
+  };
+  const client = JSON.stringify(firebase);
+  fs.writeFileSync(localFile, JSON.stringify({ ...firebase, project_info: { project_id: 'test', project_number: '789' } }));
+  assert.throws(() => configure({ config }), /불완전/);
+  fs.writeFileSync(localFile, JSON.stringify({ ...firebase, client: [{ client_info: android }] }));
+  assert.throws(() => configure({ config }), /불완전/);
   fs.writeFileSync(localFile, client);
   assert.equal(configure({ config }).android.googleServicesFile, './google-services.json');
   process.env.GOOGLE_SERVICES_JSON = easFile;

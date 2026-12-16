@@ -6,13 +6,16 @@ EAS의 `apk` 프로필은 JavaScript 번들과 캐릭터 이미지를 포함하�
 | --- | --- |
 | 팀 Expo 프로젝트 | `@leren/frontend` |
 | Android 앱 ID | `com.leren.frontend.dev` |
-| 앱 표시 이름 | `frontend` |
+| 앱 표시 이름 | `Leren` |
 | 최초 EAS 배포 버전 | `1.0.0`, `versionCode` 1 |
 | 운영 API | `https://lerenapp.com` |
 
 ## 배포용 APK 만들기
 
-실제 Android 기기에서 원격 알림을 사용하려면 Firebase의 `com.leren.frontend.dev` Android 클라이언트 설정을 EAS 환경의 파일 변수 `GOOGLE_SERVICES_JSON`으로 지정합니다. 로컬 빌드에서는 같은 파일을 `frontend/google-services.json`에 둘 수 있습니다. 파일이 없는 빌드에서는 계정의 알림 시간만 설정할 수 있습니다. 서버 발송용 FCM V1 자격 증명은 팀 EAS 프로젝트에서 관리합니다. [Expo Android 푸시 설정](https://docs.expo.dev/push-notifications/fcm-credentials/)
+배포 전 [Expo Android 푸시 설정](https://docs.expo.dev/push-notifications/fcm-credentials/)에서 다음 두 항목을 확인합니다.
+
+- **앱 수신 설정**은 Firebase 프로젝트의 Android 앱 `com.leren.frontend.dev`에서 받은 `google-services.json`입니다. 팀 Expo 프로젝트의 `production` 환경에 `GOOGLE_SERVICES_JSON` 파일 변수로 등록합니다. EAS의 Android `apk` 빌드는 파일이 없거나 앱 정보가 일치하지 않으면 중단됩니다. 로컬에서는 `frontend/google-services.json`을 사용합니다. 파일이 없는 개발 환경에서도 계정의 알림 시간은 저장할 수 있습니다.
+- **서버 발송 권한**은 같은 Firebase 프로젝트에서 발급한 서비스 계정 키를 팀 Expo 프로젝트의 Android 앱에 FCM V1 자격 증명으로 연결합니다. 서비스 계정 키는 앱 코드, APK, 빌드 환경 변수, Git 저장소에 넣지 않습니다.
 
 GitHub에서 내려받은 저장소 루트에서 `frontend/`로 이동합니다. 팀 Expo 계정으로 로그인하면 `app.json`에 연결된 프로젝트를 사용합니다.
 
@@ -41,7 +44,8 @@ npx.cmd eas-cli@latest build:inspect --platform android --profile apk --stage ar
 ## 설치 및 테스트
 
 1. Android 휴대폰에서 EAS 링크를 열고 다운로드한 APK를 눌러 설치합니다. Android가 설치 권한을 요청하면 APK를 연 브라우저나 파일 앱에 해당 권한을 허용합니다.
-2. 에뮬레이터에서는 `frontend/`에서 `npx.cmd eas-cli@latest build:run --platform android`를 실행한 뒤 완료된 `apk` 빌드를 선택합니다. 앱 목록의 `frontend` 아이콘으로 다시 실행할 수 있습니다.
+2. 에뮬레이터에서는 `frontend/`에서 `npx.cmd eas-cli@latest build:run --platform android`를 실행한 뒤 완료된 `apk` 빌드를 선택합니다. 앱 목록의 `Leren` 아이콘으로 다시 실행할 수 있습니다.
+   푸시 테스트에는 Google Play 서비스가 있는 Android 이미지와 Firebase 설정이 포함된 APK가 필요합니다. 앱과 학습 알림 채널을 모두 허용한 뒤 학습 알림 화면에서 기기 등록 완료를 확인합니다. 웹에서는 계정 설정만 저장합니다. 새 문제 준비 알림은 서버가 `reviewReadyEnabled`를 지원할 때만 보이며 기본값은 꺼짐입니다.
 3. 로그인 후 **마이페이지 → 직업·장착 코스튬 → 직업 미리보기**에서 각 캐릭터의 선택 이미지를 확인합니다. 이미지 표시를 오프라인에서 바로 확인하려면 설치한 앱을 다음 링크로 엽니다.
 
    ```powershell
@@ -49,6 +53,18 @@ npx.cmd eas-cli@latest build:inspect --platform android --profile apk --stage ar
    ```
 
 4. 네트워크 연결 상태에서 이메일 로그인·일반 퀴즈 응시·AI 튜터 질문을 확인합니다. 카카오를 사용하는 경우 인증 후 `leren://auth/callback`으로 복귀하는지 확인합니다.
+
+### 앱을 닫았다가 다시 열 때
+
+모바일에서 이 버전으로 처음 로그인한 뒤 앱을 닫았다가 엽니다. 로그인이 유지되고 본인의 홈이 표시되는지 확인합니다. 이때 기기 보안 저장소에 보관한 갱신 토큰을 서버가 검증합니다. 통신 실패 시 다시 시도할 수 있고, 서버에서 세션이 만료되거나 취소되면 다시 로그인합니다. 직접 로그아웃한 뒤에도 재실행해 이전 계정이 열리지 않는지 확인합니다. 웹은 탭의 메모리만 사용합니다.
+
+### 실제 Android 기기에서 학습 알림 확인
+
+1. 오늘 알림 발송 이력이 없는 테스트 계정으로 로그인합니다. **마이페이지 → 프로필 · 설정 → 학습 알림 설정**에서 알림을 켜고 한국 시간으로 3분 뒤를 저장합니다.
+2. 알림 권한을 허용하고 **이 기기의 알림 권한과 푸시 등록을 확인했어요**가 표시되는지 봅니다. 계정 설정 저장과 기기 등록 결과를 따로 확인합니다. 차단된 경우 Android 설정에서 앱 알림과 ‘학습 알림’ 채널을 켠 뒤 앱으로 돌아옵니다.
+3. 로그인 상태를 유지한 채 홈 화면으로 나가거나 최근 앱 목록에서 앱을 닫고, 예정 시각에 알림 창에 Leren 알림이 한 번 표시되는지 확인합니다. Android 설정의 강제 종료는 앱을 다시 열 때까지 수신을 중단시킬 수 있습니다.
+4. 일정 안내와 학습 시작 알림은 종류별로 하루 한 번까지 발송합니다. 서버가 꺼진 시각의 정시 알림은 나중에 자동으로 재발송되지 않습니다. 같은 날 다시 확인할 때는 발송 이력이 없는 별도 테스트 계정을 사용합니다. 서버의 `SENT` 기록과 실제 단말 도착은 구분해서 기록합니다.
+5. 새 문제 준비 알림은 별도로 켭니다. 복습 노트에서 유사 문항을 모두 풀고 새 문제를 요청합니다. 생성과 검수 대기 중에는 다른 화면으로 이동할 수 있습니다. 승인 후 푸시를 눌러 해당 원문의 유사 문항이 열리는지 확인합니다.
 
 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`는 같은 앱 ID로 설치된 개발 앱의 서명이 EAS APK와 다를 때 발생합니다. 개발 앱의 데이터를 보존하려면 새 에뮬레이터를 사용합니다. 기존 에뮬레이터의 앱을 제거하면 해당 기기에 저장된 앱 데이터가 지워집니다. [Expo 설치 안내](https://docs.expo.dev/build-reference/apk/)
 

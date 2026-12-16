@@ -58,8 +58,8 @@ export async function login(
   }
 }
 
-/** 로그아웃과 그에 필요한 토큰 회전은 같은 origin의 Bearer/JSON 계약으로만 처리합니다. */
-async function endSessionRequest(path: string, options: RequestInit): Promise<LoginResponse | null> {
+/** 로그인 연장과 종료는 같은 서버의 인증 경로에서만 처리합니다. 401만 만료로 판정합니다. */
+async function sessionRequest(path: 'refresh' | 'logout', options: RequestInit): Promise<LoginResponse | null> {
   const baseUrl = getAuthenticatedApiBaseUrl();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
@@ -74,31 +74,40 @@ async function endSessionRequest(path: string, options: RequestInit): Promise<Lo
     });
     if (response.status === 401) return null;
     const body: LoginResponse = await response.json();
-    if (!response.ok || body.success !== true) throw new Error(body.message || '로그아웃하지 못했어요. 다시 시도해 주세요.');
+    if (!response.ok || body.success !== true) throw new Error(path === 'refresh'
+      ? '로그인 상태를 확인하지 못했어요. 다시 시도해 주세요.'
+      : '로그아웃하지 못했어요. 다시 시도해 주세요.');
     return body;
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw new Error('서버 응답 시간이 초과됐어요. 다시 시도해 주세요.');
-    if (error instanceof TypeError) throw new Error('서버 연결을 확인하고 로그아웃을 다시 시도해 주세요.');
+    if (error instanceof TypeError) throw new Error('서버 연결을 확인하고 다시 시도해 주세요.');
     throw error;
   } finally { clearTimeout(timeout); }
 }
 
 /** 서버가 세션과 사용자 기기 등록을 함께 비활성화했는지 반환합니다. */
 export async function logout(accessToken: string): Promise<boolean> {
-  const result = await endSessionRequest('logout', { headers: { Authorization: `Bearer ${accessToken}` } });
+  const result = await sessionRequest('logout', { headers: { Authorization: `Bearer ${accessToken}` } });
   return result !== null;
+}
+
+/** 기기에 저장한 갱신 토큰은 서버에서 같은 계정의 새 인증 정보를 받아야만 사용할 수 있습니다. */
+export async function refreshSession(refreshToken: string, userId: string): Promise<LoginResult | null> {
+  const response = await sessionRequest('refresh', {
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken }),
+  });
+  if (!response) return null;
+  const rotated = parseLoginResponse(response);
+  // 계정이 다르면 응답의 토큰은 절대 사용하거나 보관하지 않습니다.
+  return rotated.user.userId === userId ? rotated : null;
 }
 
 /** 로그아웃·계정 전환의 서버 해제 요청에서 접근 토큰만 만료된 경우 한 번 갱신해 다시 시도합니다. */
 export async function endSessionWithRefresh(session: LoginResult, deactivate: (accessToken: string) => Promise<boolean>,
-  onRotation: (session: LoginResult) => void): Promise<boolean> {
+  onRotation: (session: LoginResult) => void | Promise<void>): Promise<boolean> {
   if (await deactivate(session.accessToken)) return true;
-  const response = await endSessionRequest('refresh', {
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: session.refreshToken }),
-  });
-  if (!response) return false;
-  const rotated = parseLoginResponse(response);
-  if (rotated.user.userId !== session.user.userId) throw new Error('로그아웃할 계정의 세션을 확인할 수 없습니다.');
-  onRotation(rotated);
+  const rotated = await refreshSession(session.refreshToken, session.user.userId);
+  if (!rotated) return false;
+  await onRotation(rotated);
   return deactivate(rotated.accessToken);
 }

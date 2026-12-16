@@ -25,12 +25,16 @@ test('지역 지도 배경과 작은 화면의 목록 아이콘을 모두 번들
   const themeFile = new URL('../src/constants/stageImages.ts', import.meta.url);
   const source = readFileSync(themeFile, 'utf8');
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
-  const themeModule = { exports: {}, require: (asset) => new URL(asset, themeFile) };
+  const map = { exports: {} };
+  const mapSource = readFileSync(new URL('../src/constants/mapLayout.ts', import.meta.url), 'utf8');
+  vm.runInNewContext(ts.transpileModule(mapSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, map);
+  const themeModule = { exports: {}, require: (asset) => asset === './mapLayout' ? map.exports : new URL(asset, themeFile) };
   vm.runInNewContext(outputText, themeModule);
 
   // 넓은 화면의 지도와 좁은 화면의 목록이 각각 참조하는 정적 파일을 확인합니다.
   for (let topicNo = 1; topicNo <= 9; topicNo++) {
-    const { artwork, icon } = themeModule.exports.getStageTheme(topicNo);
+    const { artwork, icon, title } = themeModule.exports.getStageTheme(topicNo);
+    assert.equal(title, map.exports.MAP_TITLES[topicNo]);
     for (const asset of [artwork, icon]) {
       const file = statSync(asset);
       assert.ok(file.isFile() && file.size > 0, asset.pathname);
