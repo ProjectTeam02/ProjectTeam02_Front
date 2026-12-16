@@ -1,6 +1,7 @@
 /** Figma 13-2의 테마 배경에 학습 발판, 상태 배지, 사용자의 캐릭터를 겹쳐 표시합니다. */
 import { useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
+import { Image, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
+import Pressable from '../common/MotionPressable';
 import LerenCharacter from '../common/LerenCharacter';
 import {
   BOSS_BADGE_OFFSET, BOSS_BADGE_WIDTH, STAGE_BADGE_WIDTH, STAGE_MAP_HEIGHT, STAGE_MAP_WIDTH,
@@ -47,12 +48,11 @@ export default function StageRegionMap({ topicNo, theme, stages, playerStageId, 
             accessibilityLabel={`${boss ? '보스' : `${stage.stageNo}단계`} ${stageTitle(stage, theme.bossTitle)}, ${stageLabels[state]}`}
             accessibilityHint={state === 'locked' ? '해금 조건 안내를 엽니다.' : undefined}
             onPress={() => onStagePress(stage)}
-            style={({ pressed }) => [styles.platform, {
+            style={[styles.platform, {
               left: (x - STAGE_PLATFORM_RADIUS) * scale,
               top: y * scale - touchHeight / 2,
               width: (STAGE_PLATFORM_RADIUS + badgeOffset + badgeWidth) * scale,
               height: touchHeight,
-              opacity: pressed ? 0.78 : 1,
             }]}
           >
             <View style={[styles.badge, {

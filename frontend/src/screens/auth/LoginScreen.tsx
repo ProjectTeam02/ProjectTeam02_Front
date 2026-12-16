@@ -1,7 +1,8 @@
 /** 10번 로그인 화면의 재방문·입력·실패 상태와 실제 이메일·카카오 인증을 연결합니다. */
 import { useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View, type TextInput } from 'react-native';
+import Pressable from '../../components/common/MotionPressable';
 import { Notice } from '../../components/ui/Primitives';
 import LerenInput from '../../components/common/LerenInput';
 import LerenButton from '../../components/common/LerenButton';
@@ -10,6 +11,7 @@ import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { InvalidCredentialsError } from '../../services/auth';
 import { AuthTextLink } from './AuthFormUI';
 import { AuthEntryLayout, KakaoBubble, LerenWordmark, LoginMage } from './AuthEntryUI';
+import { isValidEmail } from './authValidation';
 
 export interface LoginScreenProps {
   onLogin?: (email: string, password: string) => unknown;
@@ -20,19 +22,18 @@ export interface LoginScreenProps {
   returningUserName?: string;
 }
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 export default function LoginScreen({
   onLogin, onKakaoLogin, onSignup, onResetPassword, onBack, returningUserName: previewName,
 }: LoginScreenProps = {}) {
   const { signIn, startKakaoSignIn, returningName } = useAuth();
+  const passwordField = useRef<React.ComponentRef<typeof TextInput>>(null);
   const username = previewName ?? returningName;
   const requestPending = useRef(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [pendingMethod, setPendingMethod] = useState<'email' | 'kakao' | null>(null);
   const [error, setError] = useState<{ method: 'email' | 'kakao'; message: string } | null>(null);
-  const validEmail = EMAIL.test(email.trim());
+  const validEmail = isValidEmail(email);
   const valid = validEmail && password.length > 0;
   const pending = pendingMethod !== null;
 
@@ -90,10 +91,12 @@ export default function LoginScreen({
 
         <View style={styles.fields}>
           <LerenInput variant="auth" leadingIcon="Mail" label="이메일" value={email}
+            returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordField.current?.focus()}
             onChangeText={value => { setEmail(value); setError(null); }}
             placeholder="이메일을 입력해 주세요" keyboardType="email-address" autoComplete="email"
             editable={!pending} error={email.trim() && !validEmail ? '이메일 형식을 확인해 주세요.' : undefined} />
           <LerenInput variant="auth" leadingIcon="LockKeyhole" label="비밀번호" value={password}
+            inputRef={passwordField} returnKeyType="go" onSubmitEditing={submit}
             onChangeText={value => { setPassword(value); setError(null); }}
             placeholder="비밀번호를 입력해 주세요" secure revealPassword autoComplete="current-password" editable={!pending} />
         </View>

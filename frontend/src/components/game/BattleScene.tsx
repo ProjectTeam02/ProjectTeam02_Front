@@ -1,11 +1,13 @@
 /** 지역 일러스트를 배경으로 전투를 그리고, 서버의 정오답 수를 양쪽 전진 위치에 반영합니다. */
-import { Image as ExpoImage } from 'expo-image';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Animated, Easing, Image, Platform, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { COSTUME_BATTLE_EFFECTS } from '../../constants/battleCostumeEffects';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
-import { Body, Progress, Row } from '../ui/Primitives';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
+import type { Submission } from '../../services/learningApi';
+import { Body, Row } from '../ui/Primitives';
+import { BattleBackdrop, battleMonster } from './BattleArt';
 
 interface Props {
   boss: boolean; hero?: ImageSourcePropType; classCode?: string;
@@ -13,7 +15,10 @@ interface Props {
   backdrop?: number; hp: number; maxHp?: number;
   progress?: { submittedCount: number; correctCount: number };
   maxAttacks?: number;
-  feedback?: { isCorrect: boolean; quizId: string } | null;
+  feedback?: Pick<Submission, 'isCorrect' | 'quizId' | 'hpBefore' | 'hpAfter'> | null;
+  // 풀이 화면에서는 체력을 스크롤 영역 외부에 따로 고정합니다.
+  fieldOnly?: boolean;
+  collapsed?: boolean;
 }
 
 const FIELD_PADDING = 10;
@@ -25,6 +30,8 @@ const IMPACT_SIZE = 44;
 const ARROW_WIDTH = 34;
 const ARROW_HEIGHT = 16;
 const ARROW_HIT = 0.58;
+const ATTACK_MS = 560;
+const FIELD_HEIGHT = 126;
 const nativeDriver = Platform.OS !== 'web';
 
 const ATTACK_BY_CLASS: Record<string, 'slash' | 'magic' | 'arrow'> = {
@@ -33,17 +40,68 @@ const ATTACK_BY_CLASS: Record<string, 'slash' | 'magic' | 'arrow'> = {
   ARCHER: 'arrow',
 };
 
+// 타격과 체력 바가 같은 순간에 반응하도록 직업별 효과에 맞춰 시간을 계산합니다.
+function attackDelay(classCode: string | undefined, correct: boolean | undefined) {
+  return Math.round(ATTACK_MS * (correct && ATTACK_BY_CLASS[classCode ?? ''] === 'arrow' ? ARROW_HIT : 0.27));
+}
+
+export function BattleStatus({ boss, hp, maxHp, classCode, feedback, compact }: Pick<Props,
+  'boss' | 'hp' | 'maxHp' | 'classCode' | 'feedback'> & { compact?: boolean }) {
+  const enemy = battleMonster(boss);
+  const reduced = useReducedMotion();
+  return <View style={[s.head, compact && s.compact]}>
+    {compact && <Image source={enemy.image} resizeMode="contain" style={s.portrait} accessible={false} />}
+    <View style={s.health}>
+      <Row style={s.titleRow}>
+        <Text style={s.label}>{enemy.name}</Text>
+        <Text style={s.hp}>HP {hp}{maxHp !== undefined ? ' / ' + maxHp : ''}</Text>
+      </Row>
+      {!!maxHp && <EnemyHealth hp={hp} max={maxHp} before={feedback?.hpBefore}
+        delay={attackDelay(classCode, feedback?.isCorrect)} reduced={reduced} />}
+    </View>
+  </View>;
+}
+
 // 이미 진행된 응시를 열 때는 저장된 위치에서 시작하고, 새 공격만 전진 애니메이션을 재생합니다.
-function useAdvance(steps: number, distance: number, direction: 1 | -1) {
+function useAdvance(steps: number, distance: number, direction: 1 | -1, reduced: boolean) {
   const [position] = useState(() => new Animated.Value(steps));
   useEffect(() => {
+    if (reduced) { position.setValue(steps); return; }
     const move = Animated.timing(position, {
       toValue: steps, duration: 190, easing: Easing.out(Easing.cubic), useNativeDriver: nativeDriver,
     });
     move.start();
     return () => move.stop();
-  }, [position, steps]);
+  }, [position, steps, reduced]);
   return useMemo(() => Animated.multiply(position, distance * direction), [position, distance, direction]);
+}
+
+// 복구한 응시는 현재 체력을 즉시 표시하고, 새 채점에서 실제로 감소한 양만 타격 시점부터 줄입니다.
+function EnemyHealth({ hp, max, before, delay, reduced }: {
+  hp: number; max: number; before?: number; delay: number; reduced: boolean;
+}) {
+  const ratio = Math.min(1, hp / max);
+  const [fill] = useState(() => new Animated.Value(ratio));
+  useLayoutEffect(() => {
+    if (reduced || before === undefined || before <= hp) { fill.setValue(ratio); return; }
+    fill.setValue(Math.min(1, before / max));
+    const decrease = Animated.timing(fill, {
+      toValue: ratio, delay, duration: 500, easing: Easing.out(Easing.cubic), useNativeDriver: nativeDriver,
+    });
+    decrease.start();
+    return () => decrease.stop();
+  }, [before, delay, fill, hp, max, ratio, reduced]);
+  return <View accessibilityRole="progressbar" accessibilityLabel="적 HP"
+    accessibilityValue={{ min: 0, max, now: Math.min(max, hp) }} style={s.track}>
+    <Animated.View style={[s.fill, { transform: [{ scaleX: fill }] }]}>
+      <Svg width="100%" height="100%">
+        <Defs><LinearGradient id="enemyHP" x1="0%" x2="100%" y1="0%" y2="0%">
+          <Stop offset="0" stopColor="#FF8E50" /><Stop offset="1" stopColor="#FFDC75" />
+        </LinearGradient></Defs>
+        <Rect width="100%" height="100%" fill="url(#enemyHP)" />
+      </Svg>
+    </Animated.View>
+  </View>;
 }
 
 // 각 직업과 몬스터의 기본 타격은 화면 배율에 맞춰 선명하게 표시합니다.
@@ -65,17 +123,28 @@ function AttackImpact({ kind }: { kind: 'slash' | 'magic' | 'arrow' | 'enemy' })
   );
 }
 
-export default function BattleScene({ boss, hero, classCode, costume, backdrop, hp, maxHp, progress, maxAttacks, feedback }: Props) {
+export default function BattleScene({ boss, hero, classCode, costume, backdrop, hp, maxHp, progress, maxAttacks, feedback, fieldOnly, collapsed }: Props) {
+  const reduced = useReducedMotion();
   const [fieldWidth, setFieldWidth] = useState(0);
   const [flash] = useState(() => new Animated.Value(0));
+  const [reaction] = useState(() => new Animated.Value(1));
+  const [height] = useState(() => new Animated.Value(collapsed ? 0 : FIELD_HEIGHT));
+  // 타격이 끝나면 무대만 접습니다. 문제 전환 시에는 새 보기 위에서 즉시 원래 높이로 복귀합니다.
+  useLayoutEffect(() => {
+    if (!collapsed || reduced) { height.setValue(collapsed ? 0 : FIELD_HEIGHT); return; }
+    const close = Animated.timing(height, { toValue: 0, duration: 190, easing: Easing.out(Easing.cubic), useNativeDriver: false });
+    close.start();
+    return () => close.stop();
+  }, [collapsed, height, reduced]);
+  const enemy = battleMonster(boss);
   const submitted = progress?.submittedCount ?? 0;
   const heroSteps = progress?.correctCount ?? 0;
   const enemySteps = submitted - heroSteps;
   const enemyWidth = boss ? BOSS_WIDTH : HERO_WIDTH;
   const availableTravel = Math.max(0, fieldWidth - FIELD_PADDING * 2 - HERO_WIDTH - enemyWidth - MIN_FIGHTER_GAP);
   const stepDistance = Math.min(MAX_STEP, availableTravel / Math.max(1, maxAttacks ?? 0, submitted));
-  const heroX = useAdvance(heroSteps, stepDistance, 1);
-  const enemyX = useAdvance(enemySteps, stepDistance, -1);
+  const heroX = useAdvance(heroSteps, stepDistance, 1, reduced);
+  const enemyX = useAdvance(enemySteps, stepDistance, -1, reduced);
   const attackId = feedback?.quizId;
   const impact = feedback?.isCorrect ? ATTACK_BY_CLASS[classCode ?? ''] ?? 'magic' : 'enemy';
   const costumeEffect = feedback?.isCorrect && costume ? COSTUME_BATTLE_EFFECTS[costume.code] : undefined;
@@ -83,41 +152,48 @@ export default function BattleScene({ boss, hero, classCode, costume, backdrop, 
   const heroFront = FIELD_PADDING + HERO_WIDTH + heroSteps * stepDistance;
   const enemyFront = fieldWidth - FIELD_PADDING - enemyWidth - enemySteps * stepDistance;
 
-  useEffect(() => {
-    if (!attackId) return;
-    flash.setValue(0);
-    // 전진, 화살 이동, 타격 표시가 같은 시간축을 사용합니다.
-    const impact = Animated.timing(flash, {
-      toValue: 1, duration: 560, easing: Easing.linear, useNativeDriver: nativeDriver,
-    });
-    impact.start();
-    return () => impact.stop();
-  }, [attackId, flash]);
-
   const impactX = feedback?.isCorrect ? enemyFront : heroFront;
   const impactStart = isArrow ? ARROW_HIT : 0.27;
   const impactPeak = isArrow ? 0.67 : 0.36;
+  const hitDelay = attackDelay(classCode, feedback?.isCorrect);
 
-  return <View style={s.arena}>
-    <View style={s.head}>
-      <Row style={s.titleRow}>
-        <Text style={s.label}>{boss ? '지식 골렘' : '선택 슬라임'}</Text>
-        <Text style={s.hp}>HP {hp}{maxHp !== undefined ? ' / ' + maxHp : ''}</Text>
-      </Row>
-      {!!maxHp && <Progress value={hp / maxHp} />}
-    </View>
+  useLayoutEffect(() => {
+    if (!attackId || reduced) { flash.setValue(1); reaction.setValue(1); return; }
+    flash.setValue(0);
+    reaction.setValue(0);
+    // 화살은 도착할 때까지 반동과 HP 감소를 늦춥니다. 기존 직업별 타격과 의상 잔상은 같은 속도로 재생합니다.
+    const attack = Animated.parallel([
+      Animated.timing(flash, { toValue: 1, duration: ATTACK_MS, easing: Easing.linear, useNativeDriver: nativeDriver }),
+      Animated.timing(reaction, { toValue: 1, delay: hitDelay, duration: 720, easing: Easing.linear, useNativeDriver: nativeDriver }),
+    ]);
+    attack.start();
+    return () => attack.stop();
+  }, [attackId, flash, hitDelay, reaction, reduced]);
+
+  const damage = feedback ? feedback.hpBefore - feedback.hpAfter : 0;
+  const recoil = reaction.interpolate({
+    inputRange: [0, 0.12, 0.26, 0.51, 1], outputRange: feedback?.isCorrect ? [0, 7, -4, 0, 0] : [0, -7, 4, 0, 0],
+  });
+  const heroPosition = feedback && !feedback.isCorrect ? Animated.add(heroX, recoil) : heroX;
+  const enemyPosition = damage > 0 ? Animated.add(enemyX, recoil) : enemyX;
+  // 쓰러진 보스는 보너스 문제가 이어져도 일어나거나 다시 쓰러지지 않습니다.
+  const falling = !reduced && hp === 0 && damage > 0;
+  const fall = (end: number, start: number) => falling
+    ? reaction.interpolate({ inputRange: [0, 0.27, 0.5, 0.9, 1], outputRange: [start, start, start + (end - start) * 0.18, end, end] })
+    : hp === 0 ? end : start;
+
+  return <Animated.View aria-hidden={collapsed} style={[s.arena, fieldOnly && { height }]}>
+    {!fieldOnly && <BattleStatus boss={boss} hp={hp} maxHp={maxHp} classCode={classCode} feedback={feedback} />}
     <View style={s.field} onLayout={({ nativeEvent }) => setFieldWidth(nativeEvent.layout.width)}>
-      {/* 이미지 레이어만 흐리게 해서 캐릭터와 타격 효과의 대비를 유지합니다. */}
-      {backdrop !== undefined && <View pointerEvents="none" aria-hidden style={StyleSheet.absoluteFill}>
-        <ExpoImage source={backdrop} contentFit="cover" style={[StyleSheet.absoluteFill, s.backdrop]} />
-      </View>}
-      <Animated.View style={[s.fighter, { transform: [{ translateX: heroX }] }]}>
+      <BattleBackdrop source={backdrop} />
+      <Animated.View style={[s.fighter, { transform: [{ translateX: heroPosition }] }]}>
         {hero ? <Image source={hero} resizeMode="contain" style={s.hero} accessibilityLabel="내 영웅" /> : <Body style={s.fallbackHero}>내 영웅</Body>}
       </Animated.View>
       {submitted === 0 && <View pointerEvents="none" style={s.vsLabel}><Text style={s.vs}>VS</Text></View>}
-      <Animated.View style={{ transform: [{ translateX: enemyX }] }}>
-        <Image source={boss ? require('../../../assets/monsters/knowledge_golem.png') : require('../../../assets/monsters/slime.png')}
-          style={boss ? s.boss : s.hero} resizeMode="contain" accessibilityLabel={boss ? '지식 골렘' : '선택 슬라임'} />
+      <Animated.View style={{ opacity: fall(0.25, 1), transform: [
+        { translateX: enemyPosition }, { translateY: fall(20, 0) }, { scaleY: fall(0.26, 1) },
+      ] }}>
+        <Image source={enemy.image} style={boss ? s.boss : s.hero} resizeMode="contain" accessibilityLabel={enemy.name} />
       </Animated.View>
       {feedback && fieldWidth > 0 && isArrow && (
         <Animated.View
@@ -176,17 +252,33 @@ export default function BattleScene({ boss, hero, classCode, costume, backdrop, 
           </Svg>
         </Animated.View>
       )}
+      {feedback && !reduced && fieldWidth > 0 && (
+        <Animated.Text accessible={false} pointerEvents="none" style={[s.damage, {
+          left: impactX + (feedback.isCorrect ? enemyWidth / 2 : -HERO_WIDTH / 2) - 44,
+          opacity: reaction.interpolate({ inputRange: [0, 0.24, 0.65, 1], outputRange: [0, 1, 1, 0] }),
+          transform: [{ translateY: reaction.interpolate({ inputRange: [0, 0.4, 1], outputRange: [10, -4, -12] }) }],
+        }]}>
+          {feedback.isCorrect ? damage > 0 ? `−${damage} HP` : '정답' : '오답'}
+        </Animated.Text>
+      )}
     </View>
-  </View>;
+  </Animated.View>;
 }
 const s = StyleSheet.create({
-  arena: { borderRadius: 16, overflow: 'hidden', backgroundColor: '#173264' },
-  head: { paddingHorizontal: 14, paddingVertical: 10, gap: 6 },
+  arena: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16, overflow: 'hidden' },
+  head: { borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: '#173264', flexDirection: 'row',
+    alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
+  health: { flex: 1, gap: 6 },
+  compact: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
+  portrait: { width: 38, height: 36 },
   titleRow: { justifyContent: 'space-between' },
   label: { ...TYPOGRAPHY.label, color: COLORS.surface, flexShrink: 1 },
   hp: { ...TYPOGRAPHY.label, color: '#FFD777' },
-  field: { minHeight: 132, paddingHorizontal: FIELD_PADDING, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#14254D' },
-  backdrop: { opacity: 0.58 },
+  field: { height: FIELD_HEIGHT, paddingHorizontal: FIELD_PADDING, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#14254D' },
+  track: { height: 7, borderRadius: 8, overflow: 'hidden', backgroundColor: '#FFFFFF38' },
+  fill: { flex: 1, transformOrigin: 'left center' },
+  damage: { ...TYPOGRAPHY.label, position: 'absolute', top: 13, width: 88, textAlign: 'center', color: '#FFF7BE',
+    textShadowColor: '#09143F', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 4 },
   fighter: { width: HERO_WIDTH, minHeight: 72, alignItems: 'center', justifyContent: 'center' },
   hero: { width: HERO_WIDTH, height: 72 }, boss: { width: BOSS_WIDTH, height: 91 },
   fallbackHero: { color: COLORS.surface },

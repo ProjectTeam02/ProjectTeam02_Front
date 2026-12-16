@@ -1,29 +1,11 @@
 /** Figma 픽셀 모래시계의 좁은 목을 따라 모래 알갱이가 흘러가는 대기 표시입니다. */
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Image, Platform, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Image, Platform, StyleSheet, View } from 'react-native';
 
 const hourglass = require('../../../assets/figma06/tutor-hourglass.png');
 
-export default function TutorHourglass() {
-  const [reduceMotion, setReduceMotion] = useState(true);
+export default function TutorHourglass({ reduceMotion }: { reduceMotion: boolean }) {
   const [progress] = useState(() => new Animated.Value(0));
-
-  useEffect(() => {
-    if (Platform.OS === 'web' && typeof globalThis.matchMedia === 'function') {
-      const preference = globalThis.matchMedia('(prefers-reduced-motion: reduce)');
-      const update = () => setReduceMotion(preference.matches);
-      update();
-      preference.addEventListener('change', update);
-      return () => preference.removeEventListener('change', update);
-    }
-
-    let mounted = true;
-    AccessibilityInfo.isReduceMotionEnabled().then(value => {
-      if (mounted) setReduceMotion(value);
-    }).catch(() => {});
-    const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => { mounted = false; listener.remove(); };
-  }, []);
 
   useEffect(() => {
     if (reduceMotion) return;

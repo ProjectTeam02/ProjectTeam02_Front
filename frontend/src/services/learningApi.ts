@@ -1,5 +1,6 @@
 /** 정식 콘텐츠·학습 응시·성장 API 계약입니다. 정답·진행도·보상은 서버 응답만 사용합니다. */
 import { BackendError, backendRequest, object } from './backend.ts';
+import { gradedSources, type LearningSource } from './learningSourceDecoder.ts';
 
 const invalid = (): never => { throw new BackendError('학습 API 응답 형식이 예상과 다릅니다.', 0, 'INVALID_LEARNING_RESPONSE'); };
 const str = (v: unknown): string => typeof v === 'string' ? v : invalid();
@@ -132,6 +133,7 @@ export const growthDecoder = (value: unknown) => {
     economyExp: integer(d.economyExp), lastLevelUpAt };
 };
 export interface Submission {
+  sources?: LearningSource[];
   attemptId: string; quizId: string; choiceId: string; isCorrect: boolean; explanation: string | null;
   choiceFeedbacks?: { choiceId: string; isCorrect: boolean; feedbackText: string | null }[];
   hpBefore: number; hpAfter: number; submittedCount: number; correctCount: number; status: AttemptStatus; rewardGranted: boolean;
@@ -140,7 +142,8 @@ export const submissionDecoder = (value: unknown): Submission => {
   const d = object(value);
   const result: Submission = { attemptId: id(d.attemptId), quizId: id(d.quizId), choiceId: id(d.choiceId), isCorrect: bool(d.isCorrect), explanation: nullable(d.explanation),
     hpBefore: integer(d.hpBefore), hpAfter: integer(d.hpAfter), submittedCount: integer(d.submittedCount), correctCount: integer(d.correctCount),
-    status: enumValue(d.status, ['IN_PROGRESS', 'PASSED', 'FAILED']), rewardGranted: bool(d.rewardGranted) };
+    status: enumValue(d.status, ['IN_PROGRESS', 'PASSED', 'FAILED']), rewardGranted: bool(d.rewardGranted),
+    ...gradedSources(d) };
   // 일반 단계의 채점 응답에만 보기별 해설이 있습니다. 보스와 이전 응답은 공통 해설을 사용합니다.
   if (d.choiceFeedbacks !== undefined) {
     const entries = array(d.choiceFeedbacks, item => {

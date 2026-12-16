@@ -1,6 +1,7 @@
 /** 복습 노트/임무 API: 서버 응답만으로 정답·오답을 판정합니다. */
 import { backendRequest, BackendError, object, str, num, bool, nullableStr, list } from './backend.ts';
 import { isLearningId } from './learningApi.ts';
+import { gradedSources } from './learningSourceDecoder.ts';
 
 function id(v: unknown): string {
   if (!isLearningId(v)) throw new BackendError('복습 식별자를 확인할 수 없습니다.');
@@ -43,6 +44,7 @@ function reviewItem(value: unknown) {
   const d = object(value);
   return {
     ...reviewQuestion(d.question),
+    reviewItemId: optionalId(d.reviewItemId),
     originalQuestionId: optionalId(d.originalQuestionId),
     conceptCode: str(d.conceptCode),
     sourceStageId: optionalId(d.sourceStageId),
@@ -52,6 +54,11 @@ function reviewItem(value: unknown) {
   };
 }
 export type ReviewItem = ReturnType<typeof reviewItem>;
+
+/** 북마크로 최신 문항 버전이 바뀌어도 같은 복습 행으로 돌아갑니다. 구형 응답에서는 오답 원문을 우선합니다. */
+export function reviewItemKey(item: ReviewItem): string {
+  return item.reviewItemId ?? item.originalQuestionId ?? item.questionId;
+}
 
 export function reviewPage(value: unknown) {
   const d = object(value);
@@ -76,7 +83,7 @@ export function reviewAttempt(value: unknown) {
   return {
     attemptId: id(d.reviewAttemptId),
     status: str(d.status),
-    reviewType: d.reviewType === undefined ? null : str(d.reviewType),
+    reviewType: nullableStr(d.reviewType ?? null),
     count: num(d.questionCount),
     submitted: num(d.submittedCount),
     correct: num(d.correctCount),
@@ -90,24 +97,57 @@ export function reviewAttempt(value: unknown) {
         choiceId: optionalId(a.choiceId),
         isCorrect: a.isCorrect === null ? null : bool(a.isCorrect),
         explanation: nullableStr(a.explanation),
+        ...(a.isSubmitted !== false && a.choiceId && a.isCorrect != null ? gradedSources(a) : {}),
       };
     }).sort((a, b) => a.order - b.order),
   };
 }
 export type ReviewAttempt = ReturnType<typeof reviewAttempt>;
 
-/** 예비 문항 상태를 서버와 동일한 네 가지로 해석합니다. */
+export type PendingReviewAnswer = { attemptId: string; submissionId: string; questionId: string; choiceId: string };
+
+/** 응답이 끊긴 직후 재조회한 답안만 복구한다. 같은 문항을 다른 응시에서 풀었던 기록은 사용하지 않는다. */
+export function recoverReviewAnswer(attempt: ReviewAttempt, pending: PendingReviewAnswer | null) {
+  if (!pending || pending.attemptId !== attempt.attemptId) return null;
+  const answer = attempt.answers.find(a => a.submissionId === pending.submissionId && a.questionId === pending.questionId);
+  if (!answer) return null;
+  if (answer.choiceId !== null && answer.isCorrect !== null) {
+    return { feedbackId: answer.submissionId, retryChoice: null };
+  }
+  // 서버 반영이 늦으면 같은 문항의 원래 선택만 재전송할 수 있게 유지한다.
+  if (attempt.status === 'IN_PROGRESS' && answer === attempt.answers.find(a => a.choiceId === null)) {
+    return { feedbackId: null, retryChoice: pending.choiceId };
+  }
+  return null;
+}
+
+// 서버가 보내는 진행률과 생성 문항 수는 음수가 아닌 정수입니다.
+function reviewCount(value: unknown): number {
+  const result = num(value);
+  if (!Number.isSafeInteger(result) || result < 0) {
+    throw new BackendError('복습 문항 수를 확인할 수 없습니다.', 0, 'INVALID_RESPONSE');
+  }
+  return result;
+}
+
+/** 예비 문항이 처음부터 없는 경우와 모두 푼 경우를 구별하고 서버의 진행률을 검증합니다. */
 export function reserveOverview(value: unknown) {
   const d = object(value);
   const state = str(d.state);
   if (state !== 'AVAILABLE' && state !== 'EMPTY' && state !== 'EXHAUSTED' && state !== 'UNAVAILABLE') {
-    throw new BackendError('예비 문항 상태를 확인할 수 없습니다.');
+    throw new BackendError('예비 문항 상태를 확인할 수 없습니다.', 0, 'INVALID_RESPONSE');
+  }
+  const prepared = reviewCount(d.preparedCount);
+  const completed = reviewCount(d.completedCount);
+  const progress = reviewCount(d.progressPercent);
+  if (completed > prepared || progress > 100) {
+    throw new BackendError('예비 문항의 진행률을 확인할 수 없습니다.', 0, 'INVALID_RESPONSE');
   }
   return {
     state,
-    prepared: num(d.preparedCount),
-    completed: num(d.completedCount),
-    progress: num(d.progressPercent),
+    prepared, completed, progress,
+    conceptId: id(d.conceptId),
+    isComplete: bool(d.isComplete),
     attemptId: optionalId(d.reviewAttemptId),
     nextQuestion: d.nextQuestion == null ? null : reviewQuestion(d.nextQuestion),
   };
@@ -120,8 +160,8 @@ export function reserveGeneration(value: unknown) {
   const job = object(payload.job);
   const status = str(job.status);
   if (status !== 'ACCEPTED' && status !== 'GENERATING' && status !== 'PENDING_REVIEW'
-    && status !== 'READY' && status !== 'FAILED') throw new BackendError('추가 문항 요청 상태를 확인할 수 없습니다.');
-  return { requestId: id(job.requestId), status, count: num(job.questionCount),
+    && status !== 'READY' && status !== 'FAILED') throw new BackendError('추가 문항 요청 상태를 확인할 수 없습니다.', 0, 'INVALID_RESPONSE');
+  return { requestId: id(job.requestId), conceptId: id(job.conceptId), status, count: reviewCount(job.questionCount),
     failureCode: nullableStr(job.failureCode) } as const;
 }
 
@@ -143,16 +183,25 @@ export async function loadNotebookItems(token: string, signal: AbortSignal): Pro
   return collected.filter(item => item.wrongCount > 0 || item.bookmarked);
 }
 
-/** 응시 API는 문항 ID만 포함하므로, 해당 ID의 복습 문제를 서버 목록에서 찾아옵니다. */
+/** 북마크는 같은 복습 행의 원문과 최신 버전이 공유합니다.
+ * 구형 응시에 본문이 없을 때 쓰는 보조 문항은 보기와 채점 대상이 바뀌지 않도록 정확히 일치하는 버전만 담습니다.
+ */
 export async function loadAttemptItems(token: string, questionIds: string[], signal: AbortSignal) {
   const missing = new Set(questionIds);
-  const found: Record<string, ReviewItem> = {};
+  const items: Record<string, ReviewItem> = {};
+  const bookmarks: Record<string, boolean> = {};
   for (let page = 1; missing.size; page++) {
     const batch = await backendRequest(token, REVIEW.items('ALL', page, 100), reviewPage, { signal });
     for (const item of batch.items) {
-      if (missing.delete(item.questionId)) found[item.questionId] = item;
+      if (missing.delete(item.questionId)) {
+        items[item.questionId] = item;
+        bookmarks[item.questionId] = item.bookmarked;
+      }
+      if (item.originalQuestionId && missing.delete(item.originalQuestionId)) {
+        bookmarks[item.originalQuestionId] = item.bookmarked;
+      }
     }
     if (!batch.items.length || page * batch.size >= batch.total) break;
   }
-  return found;
+  return { items, bookmarks };
 }

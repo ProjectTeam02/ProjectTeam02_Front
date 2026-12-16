@@ -3,7 +3,8 @@
  */
 import React from 'react';
 import type { PressableProps, StyleProp, ViewStyle } from 'react-native';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
+import Pressable from '../common/MotionPressable';
 
 import { COLORS as C } from '../../constants/theme';
 

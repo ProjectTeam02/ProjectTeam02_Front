@@ -5,6 +5,7 @@ import { Image as ExpoImage } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Ellipse, G, Path, Rect } from 'react-native-svg';
 import { COLORS } from '../../constants/theme';
+import { ScreenTransition } from '../../components/ui/NavigationMotion';
 
 export const AUTH_BACKGROUND = '#F5F7FE';
 const hill = '#E2EBFC';
@@ -24,33 +25,35 @@ export function AuthEntryLayout({ kind, children }: { kind: EntryKind; children:
   const insets = useSafeAreaInsets();
   // 상태 표시줄은 OS에 맡기고, 키보드가 올라와도 인증 버튼까지 스크롤할 수 있게 합니다.
   return (
-    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView style={styles.root} contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>
-        <View style={[styles.canvas, {
-          paddingTop: Math.max(36, insets.top),
-          paddingBottom: Math.max(64, insets.bottom + 24),
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
-          minHeight: height,
-        }]}>
-          <View style={styles.landscapeFooter} pointerEvents="none" aria-hidden>
-            <Svg width="100%" height={53} viewBox="0 0 390 53" preserveAspectRatio="none">
-              {kind === 'welcome' ? <>
-                <Path d="M0 17H9V8H24V16H34V26H48V34H63V42H84V53H0Z" fill={grass} />
-                <Path d="M0 28H18V35H29V42H43V48H54V53H0Z" fill={grassShade} />
-                <Path d="M304 53V44H317V35H331V26H345V17H359V9H372V5H390V53Z" fill={grass} />
-                <Path d="M338 53V45H349V37H364V30H379V25H390V53Z" fill={grassShade} />
-              </> : <>
-                <Path d="M0 8C33-5 49 13 57 25C76 18 96 28 104 43C126 35 147 42 156 53H0Z" fill={COLORS.soft} />
-                <Path d="M252 53C267 30 289 24 309 31C325 13 344 7 362 12C372 0 381 0 390 0V53Z" fill={COLORS.soft} />
-              </>}
-            </Svg>
+    <ScreenTransition>
+      <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView style={styles.root} contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>
+          <View style={[styles.canvas, {
+            paddingTop: Math.max(36, insets.top),
+            paddingBottom: Math.max(64, insets.bottom + 24),
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+            minHeight: height,
+          }]}>
+            <View style={styles.landscapeFooter} pointerEvents="none" aria-hidden>
+              <Svg width="100%" height={53} viewBox="0 0 390 53" preserveAspectRatio="none">
+                {kind === 'welcome' ? <>
+                  <Path d="M0 17H9V8H24V16H34V26H48V34H63V42H84V53H0Z" fill={grass} />
+                  <Path d="M0 28H18V35H29V42H43V48H54V53H0Z" fill={grassShade} />
+                  <Path d="M304 53V44H317V35H331V26H345V17H359V9H372V5H390V53Z" fill={grass} />
+                  <Path d="M338 53V45H349V37H364V30H379V25H390V53Z" fill={grassShade} />
+                </> : <>
+                  <Path d="M0 8C33-5 49 13 57 25C76 18 96 28 104 43C126 35 147 42 156 53H0Z" fill={COLORS.soft} />
+                  <Path d="M252 53C267 30 289 24 309 31C325 13 344 7 362 12C372 0 381 0 390 0V53Z" fill={COLORS.soft} />
+                </>}
+              </Svg>
+            </View>
+            {children}
           </View>
-          {children}
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </ScreenTransition>
   );
 }
 

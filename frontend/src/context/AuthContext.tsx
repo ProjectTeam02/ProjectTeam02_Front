@@ -16,7 +16,8 @@ interface AuthState {
   completeSignup: (result: LoginResult) => Promise<void>;
   startKakaoSignIn: () => Promise<void>;
   finishKakaoSignIn: () => Promise<void>;
-  signOut: () => Promise<void>;
+  signOut: (nickname?: string) => Promise<void>;
+  reauthenticate: () => Promise<void>;
 }
 const AuthContext = createContext<AuthState | null>(null);
 
@@ -108,21 +109,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally { pending.current = false; }
   };
 
-  const signOut = async () => {
+  const endSession = async (reason: 'logout' | 'switch', nickname?: string) => {
     if (!session) return;
     if (pending.current) throw new Error('인증 요청을 처리하고 있어요. 잠시 후 다시 시도해 주세요.');
     pending.current = true;
     try {
-      await disconnectSession(session, 'logout');
+      await disconnectSession(session, reason);
       kakaoCompletion.current = null;
-      setReturningName(session.user.nickname);
+      // 프로필을 편집한 뒤에는 로그인할 때의 옛 이름 대신 최근에 확인한 닉네임으로 인사합니다.
+      setReturningName(nickname?.trim() || session.user.nickname);
       currentSession.current = null;
       setSession(null);
       setSessionRevision((value) => value + 1);
     } finally { pending.current = false; }
   };
 
-  return <AuthContext.Provider value={{ session, returningName, sessionRevision, signIn, completeSignup, startKakaoSignIn, finishKakaoSignIn, signOut }}>{children}</AuthContext.Provider>;
+  // 만료된 세션에서 다시 로그인할 때는 이 기기만 분리해 다른 기기의 알림을 유지합니다.
+  const signOut = (nickname?: string) => endSession('logout', nickname);
+  const reauthenticate = () => endSession('switch');
+  return <AuthContext.Provider value={{ session, returningName, sessionRevision, signIn, completeSignup, startKakaoSignIn, finishKakaoSignIn, signOut, reauthenticate }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

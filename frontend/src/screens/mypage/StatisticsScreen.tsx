@@ -1,6 +1,8 @@
 /** 피그마 23번: 전체·개념별·학습 이력 통계 */
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import Pressable from '../../components/common/MotionPressable';
+import SegmentedTabs from '../../components/ui/SegmentedTabs';
 import { router, useLocalSearchParams } from 'expo-router';
 import Screen from '../../components/ui/Screen';
 import { Body, Heading, Progress, Row } from '../../components/ui/Primitives';
@@ -30,11 +32,11 @@ function ConceptList({ records }: { records: ConceptStatistic[] }) {
 
 export default function StatisticsScreen() {
   const params = useLocalSearchParams<{ tab?: string }>();
-  const [tab, setTab] = useState(params.tab === 'concepts' ? 1 : params.tab === 'history' ? 2 : 0);
+  const [tab, setTab] = useState<'all' | 'concepts' | 'history'>(params.tab === 'concepts' || params.tab === 'history' ? params.tab : 'all');
   const [page, setPage] = useState(1);
-  const overall = useBackend(tab === 0 ? STATISTICS_PATHS.overall : null, overallDecoder);
-  const concepts = useBackend(tab !== 2 ? STATISTICS_PATHS.concepts : null, conceptsDecoder);
-  const history = useBackend(tab === 2 ? `${PATHS.history}?page=${page}&pageSize=10` : null, historyDecoder);
+  const overall = useBackend(tab === 'all' ? STATISTICS_PATHS.overall : null, overallDecoder);
+  const concepts = useBackend(tab !== 'history' ? STATISTICS_PATHS.concepts : null, conceptsDecoder);
+  const history = useBackend(tab === 'history' ? `${PATHS.history}?page=${page}&pageSize=10` : null, historyDecoder);
   const items = concepts.data?.items ?? [];
   const studied = items.filter(item => item.attempts > 0);
   const attempts = overall.data?.attempts ?? 0;
@@ -44,13 +46,10 @@ export default function StatisticsScreen() {
   const startLearning = () => router.push('/explore');
 
   return <Screen title="학습 통계" back tabs>
-    <View style={{ flexDirection: 'row', backgroundColor: '#F4F6FA', borderRadius: 10, padding: 4, gap: 4 }}>
-      {['전체', '개념별', '학습 이력'].map((title, i) => <Pressable key={title} accessibilityRole="tab" accessibilityState={{ selected: tab === i }} onPress={() => { setTab(i); setPage(1); }}
-        style={{ flex: 1, minHeight: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: tab === i ? COLORS.surface : 'transparent', borderWidth: tab === i ? 1 : 0, borderColor: COLORS.line }}>
-        <Text style={{ ...TYPOGRAPHY.small, color: tab === i ? COLORS.primary : COLORS.muted, fontWeight: tab === i ? '700' : '400' }}>{title}</Text>
-      </Pressable>)}
-    </View>
-    {tab === 0 && <>
+    <SegmentedTabs selected={tab}
+      labels={{ all: '전체', concepts: '개념별', history: '학습 이력' }}
+      onChange={key => { setTab(key); setPage(1); }} />
+    {tab === 'all' && <>
       <ApiStatus resource={overall} label="전체 학습 통계" />
       {overall.data && (attempts > 0 ? <>
         <Heading>나의 학습 성과</Heading>
@@ -58,9 +57,8 @@ export default function StatisticsScreen() {
           <Text style={{ ...TYPOGRAPHY.small, color: COLORS.surface }}>응시 통과율</Text>
           <Text style={{ ...TYPOGRAPHY.title, fontSize: 32, lineHeight: 42, color: COLORS.surface }}>{percent(rate)}</Text>
           <Text style={{ ...TYPOGRAPHY.small, color: COLORS.surface }}>통과 {passed}회 · 미통과 {failed}회</Text>
-          <View style={{ height: 6, borderRadius: 3, backgroundColor: '#6985C0', overflow: 'hidden' }}>
-            <View style={{ height: 6, width: `${rate * 100}%`, backgroundColor: COLORS.surface, borderRadius: 3 }} />
-          </View>
+          {/* 개념별 정답률과 같은 진행 애니메이션을 사용하고 진한 배경의 흰 막대는 유지합니다. */}
+          <Progress value={rate} variant="inverse" />
         </View>
         <Row>
           <View style={{ flex: 1, backgroundColor: '#F4F6FA', borderRadius: 12, padding: 14, gap: 4 }}>
@@ -74,7 +72,7 @@ export default function StatisticsScreen() {
         </Row>
         <Row style={{ justifyContent: 'space-between' }}>
           <Heading>개념별 정답률</Heading>
-          <Pressable onPress={() => setTab(1)}><Text style={{ ...TYPOGRAPHY.small, color: COLORS.primary }}>전체 보기 ›</Text></Pressable>
+          <Pressable onPress={() => setTab('concepts')}><Text style={{ ...TYPOGRAPHY.small, color: COLORS.primary }}>전체 보기 ›</Text></Pressable>
         </Row>
         <ApiStatus resource={concepts} label="개념별 성취도" />
         {studied.length > 0 ? <ConceptList records={studied.slice(0, 5)} /> : concepts.data && <Body muted>아직 개념별 학습 기록이 없어요.</Body>}
@@ -88,20 +86,20 @@ export default function StatisticsScreen() {
         </Row>
       </View>)}
     </>}
-    {tab === 1 && <>
+    {tab === 'concepts' && <>
       <ApiStatus resource={concepts} label="개념별 학습 통계" />
       {concepts.data && (studied.length > 0 ? <>
         <Heading>개념별 성취도</Heading>
         <Body muted>학습한 개념 {studied.length}개</Body>
         <ConceptList records={studied} />
-        <LerenButton title="학습 이력 보기" variant="secondary" onPress={() => { setTab(2); setPage(1); }} />
+        <LerenButton title="학습 이력 보기" variant="secondary" onPress={() => { setTab('history'); setPage(1); }} />
       </> : <View style={{ paddingTop: 30 }}>
         <LerenCard variant="info" title="개념별 기록을 기다리고 있어요" description="문제를 풀고 채점하면 정답률과 응시 횟수가 쌓여요.">
           <LerenButton title="첫 탐험 시작하기" onPress={startLearning} />
         </LerenCard>
       </View>)}
     </>}
-    {tab === 2 && <>
+    {tab === 'history' && <>
       <ApiStatus resource={history} label="학습 이력" />
       {history.data && (history.data.total > 0 ? <>
         <Row style={{ justifyContent: 'space-between' }}>

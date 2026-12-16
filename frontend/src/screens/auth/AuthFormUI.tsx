@@ -1,5 +1,6 @@
 /** 10·11번 인증 화면의 상단 안내와 계정 이동 링크입니다. */
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import Pressable from '../../components/common/MotionPressable';
 import LerenCard from '../../components/common/LerenCard';
 import LerenIcon from '../../components/common/LerenIcon';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';

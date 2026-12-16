@@ -1,5 +1,6 @@
 /** 나의 성장 상세에서 서버의 레벨·경험치와 최근 보상 지급 기록을 보여줍니다. */
-import { Pressable, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Animated, Easing, Platform, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Screen from '../../components/ui/Screen';
 import { Body, Heading, Row } from '../../components/ui/Primitives';
@@ -12,17 +13,36 @@ import { useBackendProfile } from '../../context/BackendProfileContext';
 import { heroImage } from '../../constants/heroImage';
 import { getCostumeImage } from '../../constants/costumeImages';
 import { useLearningQuery } from '../../hooks/useLearningQuery';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { growthDecoder, LEARNING_PATHS, rewardHistoryDecoder } from '../../services/learningApi';
 
 const growthDate = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium' });
 
 function LevelCard({ title, level, exp }: { title: string; level: number; exp: number }) {
+  // 다음 레벨 목표는 응답에 없으므로 누적 경험치 원문만 짧게 강조합니다.
+  const reduced = useReducedMotion();
+  const [reveal] = useState(() => new Animated.Value(reduced ? 1 : 0));
+  useEffect(() => {
+    if (reduced) { reveal.setValue(1); return; }
+    reveal.setValue(0);
+    const motion = Animated.timing(reveal, {
+      toValue: 1, duration: 400, easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web', isInteraction: false,
+    });
+    motion.start();
+    return () => motion.stop();
+  }, [exp, reduced, reveal]);
+
   return <View style={{ borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 14, gap: 10 }}>
     <Row style={{ justifyContent: 'space-between' }}>
       <Text style={{ ...TYPOGRAPHY.label, color: COLORS.ink }}>{title}</Text>
       <Text style={{ ...TYPOGRAPHY.label, color: COLORS.primary }}>Lv.{level}</Text>
     </Row>
-    <Body muted>누적 {exp.toLocaleString()} EXP</Body>
+    <Animated.View style={!reduced && { opacity: reveal, transform: [
+      { translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) },
+    ] }}>
+      <Body muted>누적 {exp.toLocaleString()} EXP</Body>
+    </Animated.View>
   </View>;
 }
 
@@ -74,8 +94,9 @@ export default function GrowthScreen() {
         <View style={{ height: 1, backgroundColor: COLORS.line, marginHorizontal: 12 }} />
         <Pressable onPress={() => router.push({ pathname: '/statistics', params: { tab: 'history' } })} style={{ flexDirection: 'row', alignItems: 'center', padding: 14, gap: 10 }}>
           <LerenIcon name="CheckCircle2" size={19} />
-          <Text style={{ ...TYPOGRAPHY.label, color: COLORS.ink, flex: 1 }}>완료한 단계</Text>
-          <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>{p.completedStageCount}단계</Text>
+          {/* 통계의 이력 탭에는 미통과 내역도 포함되므로 단계 수와 목록 이름을 구분합니다. */}
+          <Text style={{ ...TYPOGRAPHY.label, color: COLORS.ink, flex: 1 }}>학습 이력</Text>
+          <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>완료 {p.completedStageCount}단계</Text>
           <LerenIcon name="ChevronRight" size={16} color={COLORS.muted} />
         </Pressable>
       </View>

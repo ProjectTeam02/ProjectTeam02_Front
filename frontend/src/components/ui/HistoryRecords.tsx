@@ -1,15 +1,19 @@
 /** 피그마 23-03, 23-05, 23-06: 학습 이력과 문항 상세 */
 import { router } from 'expo-router';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import Pressable from '../common/MotionPressable';
 import { Body, Heading, Row } from './Primitives';
 import { ApiStatus } from './ApiStatus';
 import LerenCard from '../common/LerenCard';
+import LearningReferences from '../game/LearningReferences';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { useBackend } from '../../hooks/useBackend';
-import { PATHS, detailDecoder, type HistoryRecord } from '../../services/backend';
+import { detailDecoder, type HistoryRecord } from '../../services/backend';
+import { learningHistoryDetailPath, type LearningRecordRef } from '../../services/learningHistoryPath';
 
-export function RecordDetail({ record }: { record: Pick<HistoryRecord, 'recordId' | 'recordType'> }) {
-  const detail = useBackend(`${PATHS.history}/${encodeURIComponent(record.recordType)}/${encodeURIComponent(record.recordId)}`, detailDecoder);
+/** 목록 또는 퀴즈 결과에서 넘어온 식별자로 서버에 저장된 문항별 답안을 조회합니다. */
+export function RecordDetail({ record }: { record: LearningRecordRef }) {
+  const detail = useBackend(learningHistoryDetailPath(record), detailDecoder);
   return <>
     <ApiStatus resource={detail} label="학습 상세" />
     {detail.data && <>
@@ -27,11 +31,24 @@ export function RecordDetail({ record }: { record: Pick<HistoryRecord, 'recordId
         <View style={{ backgroundColor: COLORS.soft, borderRadius: 10, padding: 12, gap: 5 }}>
           <Text style={{ ...TYPOGRAPHY.label, color: COLORS.primary }}>해설</Text>
           <Body>{item.explanation ?? '해설 데이터가 없습니다.'}</Body>
+          <LearningReferences sources={item.sources} />
         </View>
       </LerenCard>)}
       {detail.data.submissions.length === 0 && <LerenCard title="문항 기록이 없어요" description="이 학습에 저장된 문항 상세가 없습니다." />}
     </>}
   </>;
+}
+
+// API 상태는 이동과 집계에 그대로 사용하고 알 수 없는 새 상태도 코드 대신 안내 문구로 표시합니다.
+export function historyStatusLabel(status: string) {
+  switch (status) {
+    case 'IN_PROGRESS': return '진행 중';
+    case 'PASSED': return '클리어';
+    case 'FAILED': return '클리어 실패';
+    case 'ABANDONED': return '중도 포기';
+    case 'COMPLETED': return '완료';
+    default: return '상태 확인 필요';
+  }
 }
 
 export function HistoryRecords({ records }: { records: HistoryRecord[] }) {
@@ -41,7 +58,7 @@ export function HistoryRecords({ records }: { records: HistoryRecord[] }) {
       <Row style={{ justifyContent: 'space-between' }}>
         <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>{r.learningDate ?? '날짜 없음'}</Text>
         <View style={{ backgroundColor: COLORS.soft, borderRadius: 10, paddingHorizontal: 9, paddingVertical: 3 }}>
-          <Text style={{ ...TYPOGRAPHY.micro, color: COLORS.primary }}>{r.status}</Text>
+          <Text style={{ ...TYPOGRAPHY.micro, color: COLORS.primary }}>{historyStatusLabel(r.status)}</Text>
         </View>
       </Row>
       <Row>
