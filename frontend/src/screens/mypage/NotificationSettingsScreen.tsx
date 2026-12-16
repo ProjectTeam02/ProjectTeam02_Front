@@ -20,12 +20,15 @@ const SCHEDULE_TIME = 9 * 60;
 const DEFAULT_START_TIME = 20 * 60;
 const SWITCH_TRACK = { false: '#A2B0C5', true: COLORS.primary };
 
-/** 서버가 일정 안내 필드를 보내지 않으면 기존 학습 시작 알림만 편집할 수 있습니다. */
+/** 서버가 응답에 포함한 알림 종류만 편집합니다. */
 const settingDecoder = (value: unknown) => {
   const data = object(value);
   if (typeof data.reminderEnabled !== 'boolean') throw new BackendError('알림 설정 응답이 올바르지 않습니다.');
   if (data.scheduleReminderEnabled !== undefined && typeof data.scheduleReminderEnabled !== 'boolean') {
     throw new BackendError('일정 안내 설정을 확인할 수 없어요.');
+  }
+  if (data.reviewReadyEnabled !== undefined && typeof data.reviewReadyEnabled !== 'boolean') {
+    throw new BackendError('새 문제 준비 알림 설정을 확인할 수 없어요.');
   }
   // 알림은 분 단위로 발송합니다. 기기 현지 시각으로 변환하거나 5분 단위로 반올림하지 않습니다.
   let reminderTime: number | null = null;
@@ -36,7 +39,8 @@ const settingDecoder = (value: unknown) => {
     const [hours, minutes] = data.reminderTime.split(':').map(Number);
     reminderTime = hours * 60 + minutes;
   }
-  return { reminderEnabled: data.reminderEnabled, reminderTime, scheduleReminderEnabled: data.scheduleReminderEnabled };
+  return { reminderEnabled: data.reminderEnabled, reminderTime, scheduleReminderEnabled: data.scheduleReminderEnabled,
+    reviewReadyEnabled: data.reviewReadyEnabled };
 };
 
 function toServerTime(time: number) {
@@ -49,6 +53,7 @@ export default function NotificationSettingsScreen() {
   const push = usePushNotifications();
   const [editedEnabled, setEnabled] = useState<boolean | null>(null);
   const [editedSchedule, setSchedule] = useState<boolean | null>(null);
+  const [editedReview, setReview] = useState<boolean | null>(null);
   const [editedTime, setTime] = useState<number | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saved, setSaved] = useState<ReturnType<typeof settingDecoder> | null>(null);
@@ -62,15 +67,20 @@ export default function NotificationSettingsScreen() {
   const enabled = editedEnabled ?? original?.reminderEnabled ?? false;
   const scheduleSupported = original?.scheduleReminderEnabled !== undefined;
   const scheduleEnabled = scheduleSupported && (editedSchedule ?? original?.scheduleReminderEnabled ?? false);
+  const reviewSupported = original?.reviewReadyEnabled !== undefined;
+  const reviewEnabled = reviewSupported && (editedReview ?? original?.reviewReadyEnabled ?? false);
+  const anyEnabled = enabled || scheduleEnabled || reviewEnabled;
   const time = editedTime ?? original?.reminderTime ?? DEFAULT_START_TIME;
   const changed = !!original && (enabled !== original.reminderEnabled
     || (scheduleSupported && scheduleEnabled !== original.scheduleReminderEnabled)
+    || (reviewSupported && reviewEnabled !== original.reviewReadyEnabled)
     || (enabled && time !== (original.reminderTime ?? DEFAULT_START_TIME)));
   const verified = saved && original && saved.reminderEnabled === original.reminderEnabled
     && saved.scheduleReminderEnabled === original.scheduleReminderEnabled
+    && saved.reviewReadyEnabled === original.reviewReadyEnabled
     && (!saved.reminderEnabled || saved.reminderTime === original.reminderTime);
   const editing = () => { setSubmitted(false); setSettingsError(''); };
-  const discard = () => { setEnabled(null); setSchedule(null); setTime(null); editing(); };
+  const discard = () => { setEnabled(null); setSchedule(null); setReview(null); setTime(null); editing(); };
   // 실제 일정·완료 여부는 서버가 발송 시점에 판단합니다. 화면은 선택한 시각의 합산 기준만 안내합니다.
   const combined = Math.abs(time - SCHEDULE_TIME) <= 120;
 
@@ -95,24 +105,27 @@ export default function NotificationSettingsScreen() {
       reminderEnabled: enabled,
       ...(enabled ? { reminderTime: toServerTime(time) } : {}),
       ...(scheduleSupported ? { scheduleReminderEnabled: scheduleEnabled } : {}),
+      ...(reviewSupported ? { reviewReadyEnabled: reviewEnabled } : {}),
       timezone: 'Asia/Seoul',
     };
     const result = await action.run(PATH, settingDecoder, 'PATCH', body);
     if (!result) return false;
     const confirmed = result.reminderEnabled === enabled && (!enabled || result.reminderTime === time)
-      && (!scheduleSupported || result.scheduleReminderEnabled === scheduleEnabled);
+      && (!scheduleSupported || result.scheduleReminderEnabled === scheduleEnabled)
+      && (!reviewSupported || result.reviewReadyEnabled === reviewEnabled);
     if (!confirmed) {
       setSettingsError('저장된 설정이 선택한 내용과 달라요. 알림 설정을 다시 확인해 주세요.');
       return false;
     }
     setEnabled(null);
     setSchedule(null);
+    setReview(null);
     setTime(null);
     setSaved(result);
     settings.reload();
     if (!push.supported) return true;
-    // 두 알림을 모두 끈 상태가 저장되면 로그인 동기화 뒤에 대기 중인 권한 창을 취소합니다.
-    if (enabled || scheduleEnabled) void push.requestPermission();
+    // 알림을 모두 끄면 로그인 동기화 뒤에 대기 중인 권한 창을 취소합니다.
+    if (anyEnabled) void push.requestPermission();
     else push.cancelPendingPermission();
     return true;
   };
@@ -136,7 +149,9 @@ export default function NotificationSettingsScreen() {
       : !!settingsError ? <Notice tone="error">{settingsError}</Notice>
       : changed ? <Text accessibilityLiveRegion="polite" style={styles.pending}>저장하지 않은 변경 사항이 있어요.</Text>
       : submitted && saved && !action.busy && settings.status === 'success' && (verified
-        ? <Notice tone="success">{enabled || scheduleEnabled ? '계정에 학습 알림 설정을 저장했어요.' : '계정의 학습 알림을 껐어요.'}</Notice>
+        ? anyEnabled && (!push.supported || push.busy || !push.permissionGranted || !push.registered || push.error)
+          ? <Notice>{push.busy ? '설정을 저장했어요. 이 기기의 연결을 확인하고 있어요.' : '설정은 저장됐어요. 이 기기에서는 아직 알림을 받을 수 없어요.'}</Notice>
+          : <Notice tone="success">{anyEnabled ? '계정에 학습 알림 설정을 저장했어요.' : '계정의 학습 알림을 껐어요.'}</Notice>
         : <Notice tone="error">다시 불러온 설정이 달라요. 현재 값을 확인해 주세요.</Notice>)}
     <LerenButton title="설정 저장" loading={action.busy} disabled={!changed || action.busy} onPress={() => { void save(); }} />
   </>);
@@ -183,7 +198,16 @@ export default function NotificationSettingsScreen() {
       {enabled && scheduleEnabled && <Notice>{combined
         ? `두 알림의 간격이 2시간 이내라 일정이 있는 날에는 ${displayReminderTime(time)}에 한 번만 알려 드려요.`
         : '일정이 있는 날에는 오전 9시와 학습 시작 시간에 각각 알려 드려요.'}</Notice>}
-      {scheduleSupported && (enabled || scheduleEnabled) && <Text style={styles.help}>오늘 일정을 모두 마치면 더 이상 알림을 보내지 않아요.</Text>}
+      {scheduleSupported && (enabled || scheduleEnabled) && <Text style={styles.help}>오늘 일정을 모두 마치면 오늘의 일정 안내와 학습 시작 알림은 보내지 않아요.</Text>}
+      {reviewSupported && <View style={[styles.section, styles.startSection]}>
+        <View style={styles.row}>
+          <LerenIcon name="BookOpen" size={20} />
+          <Text style={styles.title}>새 문제 준비 알림</Text>
+          <Switch accessibilityLabel="새 문제 준비 알림" value={reviewEnabled} disabled={action.busy}
+            trackColor={SWITCH_TRACK} hitSlop={8} onValueChange={value => { setReview(value); editing(); }} />
+        </View>
+        <Text style={styles.help}>요청한 유사 문항이 검수를 통과하면 알려 드려요.</Text>
+      </View>}
       {push.supported && !push.busy && push.permissionGranted === false && <View style={{ backgroundColor: '#FFF4E3', borderRadius: 12, padding: 14, gap: 5 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
           <LerenIcon name="BellOff" size={18} color="#94621D" />

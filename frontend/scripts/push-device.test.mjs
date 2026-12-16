@@ -188,7 +188,19 @@ test('Android가 채널을 지원하지 않아 null을 반환하면 앱 권한�
   assert.equal((await api.syncPushDevice('A')).registered, true);
 });
 
-test('설정 없는 Android·Expo Go·웹은 등록하지 않고 설정된 실제 기기만 PUT을 보낸다', async () => {
+test('Android 에뮬레이터는 토큰 발급 시에만 등록하고 iOS 시뮬레이터는 건너뛴다', async () => {
+  const { api, modules, notifications, writes } = androidSession();
+  modules['expo-device'].isDevice = false;
+  assert.equal(api.remotePushUnavailableReason(), null);
+  assert.equal((await api.syncPushDevice('A')).registered, true);
+  notifications.getExpoPushTokenAsync = async () => { throw new Error('unavailable'); };
+  await assert.rejects(api.syncPushDevice('A'), /Google Play/);
+  modules['react-native'].Platform.OS = 'ios';
+  assert.equal(await api.syncPushDevice('A'), null);
+  assert.equal(writes.length, 1);
+});
+
+test('설정 없는 Android·Expo Go·웹은 등록하지 않고 설정된 Android 앱은 PUT을 보낸다', async () => {
   const { api, calls, constants, modules } = fixture();
   api.activatePushSession('A');
   assert.match(api.remotePushUnavailableReason(), /이 Android 빌드/);

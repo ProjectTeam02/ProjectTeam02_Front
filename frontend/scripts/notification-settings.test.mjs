@@ -164,7 +164,7 @@ test('초기 동기화 중에도 켜기 저장이 성공한 뒤 권한 요청과
   const pending = await saving;
   assert.equal(push.requestPermission.mock.callCount(), 1);
   assert.equal(push.refresh.mock.callCount(), 0);
-  assert.match(pending, /계정에 학습 알림 설정을 저장/);
+  assert.match(pending, /설정을 저장했어요. 이 기기의 연결을 확인/);
   assert.doesNotMatch(pending, /푸시 등록을 확인/);
   Object.assign(push, { busy: false, permissionGranted: true, registered: true });
   assert.match(render(), /푸시 등록을 확인/);
@@ -210,6 +210,7 @@ test('오전 9시 일정 안내만 켜면 시작 시각을 덮어쓰지 않고 �
   press('일정 안내');
   assert.equal(control('학습 시작 알림').value, false);
   assert.equal(control('학습 시작 시간').disabled, true);
+  Object.assign(push, { permissionGranted: true, registered: true });
   assert.match(await save(), /계정에 학습 알림 설정을 저장/);
   assert.deepEqual({ ...run.mock.calls[0].arguments[3] }, {
     reminderEnabled: false, scheduleReminderEnabled: true, timezone: 'Asia/Seoul',
@@ -286,9 +287,27 @@ test('차단 시 계정 저장과 기기 수신을 구분하고 Android에서만
     press('학습 시작 알림');
     Object.assign(push, { permissionGranted: false, canAskAgain: false });
     const text = await save();
-    assert.match(text, /계정에 학습 알림 설정을 저장/);
+    assert.match(text, /설정은 저장됐어요. 이 기기에서는 아직 알림을 받을 수 없어요/);
     assert.match(text, /기기 설정에서 허용하기/);
     assert.equal(text.includes('‘학습 알림’ 채널'), os === 'android');
     assert.doesNotMatch(text, /푸시 등록을 확인/);
   }
+});
+
+test('지원 서버에서 새 문제 알림만 켜도 저장과 권한 요청이 동작하고 끄면 대기를 취소한다', async t => {
+  const { data, push, press, save, run, control, render } = screen(t, { enabled: false, schedule: false });
+  assert.doesNotMatch(render(), /새 문제 준비 알림/);
+  data.reviewReadyEnabled = false;
+  press('새 문제 준비 알림');
+  assert.equal(control('학습 알림').interceptBack, true);
+  await save();
+  assert.deepEqual({ ...run.mock.calls[0].arguments[3] }, {
+    reviewReadyEnabled: true, scheduleReminderEnabled: false, reminderEnabled: false, timezone: 'Asia/Seoul',
+  });
+  assert.equal(push.requestPermission.mock.callCount(), 1);
+  assert.equal(control('새 문제 준비 알림').value, true);
+  assert.equal(control('설정 저장').disabled, true);
+  press('새 문제 준비 알림');
+  await save();
+  assert.equal(push.cancelPendingPermission.mock.callCount(), 1);
 });
