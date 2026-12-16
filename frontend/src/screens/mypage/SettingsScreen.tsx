@@ -1,9 +1,12 @@
 
 /** 피그마 26-01, 26-05의 계정·학습과 캐릭터 설정 목록과 로그아웃 확인을 표시합니다. */
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import Pressable from '../../components/common/MotionPressable';
 import { router } from 'expo-router';
 import Screen from '../../components/ui/Screen';
+import { ApiStatus } from '../../components/ui/ApiStatus';
+import BottomSheet from '../../components/ui/BottomSheet';
 import { Notice, Row, Body, Heading } from '../../components/ui/Primitives';
 import LerenButton from '../../components/common/LerenButton';
 import LerenIcon from '../../components/common/LerenIcon';
@@ -11,8 +14,7 @@ import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { useBackendProfile } from '../../context/BackendProfileContext';
 import { useAuth } from '../../context/AuthContext';
 import LerenCharacter from '../../components/common/LerenCharacter';
-import { heroImage } from '../../constants/heroImage';
-import { getCostumeImage } from '../../constants/costumeImages';
+import { getPlayerAppearance } from '../../constants/playerAppearance';
 
 function SettingRow({ icon, title, value, onPress }: {
   icon: React.ComponentProps<typeof LerenIcon>['name'];
@@ -46,13 +48,12 @@ export default function SettingsScreen() {
   const [error, setError] = useState('');
   const nickname = profile.data?.nickname ?? '';
   const email = profile.data?.email?.trim() || (profile.status === 'success' ? '등록된 이메일 없음' : '—');
-  const outfit = profile.data?.equippedCostumes?.find(c => c.name);
-  const portrait = getCostumeImage('', outfit?.name ?? undefined) ?? heroImage(profile.data?.characterClass);
+  const { hero: portrait } = getPlayerAppearance(profile.data);
 
   const submitLogout = async () => {
     if (busy) return;
     setBusy(true); setError('');
-    try { await signOut(); setConfirmLogout(false); router.replace('/login'); }
+    try { await signOut(nickname); setConfirmLogout(false); router.replace('/login'); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '로그아웃하지 못했어요. 다시 시도해 주세요.'); }
     finally { setBusy(false); }
   };
@@ -70,13 +71,15 @@ export default function SettingsScreen() {
       </Row>
     </View> : null}
     {profile.status === 'loading' ? <Notice>프로필을 불러오는 중이에요.</Notice> : null}
-    {profile.status === 'error' ? <Notice tone="error">{profile.error}</Notice> : null}
+    {profile.status === 'error' && <ApiStatus resource={profile} label="프로필 조회" />}
     <View style={styles.section}>
       <Heading>계정</Heading>
       <View>
         <SettingRow icon="Mail" title="이메일" value={email} />
         <SettingRow icon="UserRound" title="프로필 수정" value="닉네임 변경" onPress={() => router.push('/profile')} />
-        <SettingRow icon="LockKeyhole" title="비밀번호 재설정" value="이메일로 재설정" onPress={() => router.push('/reset-password')} />
+        {/* 설정에서 연 재설정 화면을 취소할 때는 기존 로그인 상태와 복귀 경로를 유지합니다. */}
+        <SettingRow icon="LockKeyhole" title="비밀번호 재설정" value="이메일로 재설정"
+          onPress={() => router.push({ pathname: '/reset-password', params: { from: 'settings' } })} />
       </View>
     </View>
     <View style={[styles.section, styles.learningSection]}>
@@ -89,17 +92,13 @@ export default function SettingsScreen() {
     <View style={styles.logout}>
       <LerenButton title="로그아웃" variant="secondary" onPress={() => { setError(''); setConfirmLogout(true); }} />
     </View>
-    <Modal visible={confirmLogout} transparent animationType="fade" onRequestClose={() => { if (!busy) setConfirmLogout(false); }}>
-      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: 'rgba(24,40,66,0.38)', padding: 24 }}>
-        <View style={{ backgroundColor: COLORS.surface, borderRadius: 18, padding: 20, gap: 10 }}>
-          <Text style={{ ...TYPOGRAPHY.heading, color: COLORS.ink }}>로그아웃할까요?</Text>
-          <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>다시 로그인하면 학습 기록을 이어서 볼 수 있어요.</Text>
-          {error.length > 0 ? <Notice tone="error">{error}</Notice> : null}
-          <LerenButton title="로그아웃" loading={busy} onPress={() => { void submitLogout(); }} />
-          <LerenButton title="취소" variant="secondary" disabled={busy} onPress={() => setConfirmLogout(false)} />
-        </View>
-      </View>
-    </Modal>
+    {/* 로그아웃 요청이 끝날 때까지 배경과 닫기 버튼도 함께 잠급니다. */}
+    <BottomSheet visible={confirmLogout} title="로그아웃할까요?" busy={busy} onClose={() => setConfirmLogout(false)}>
+      <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>다시 로그인하면 학습 기록을 이어서 볼 수 있어요.</Text>
+      {error.length > 0 ? <Notice tone="error">{error}</Notice> : null}
+      <LerenButton title="로그아웃" loading={busy} onPress={() => { void submitLogout(); }} />
+      <LerenButton title="취소" variant="secondary" disabled={busy} onPress={() => setConfirmLogout(false)} />
+    </BottomSheet>
   </Screen>;
 }
 

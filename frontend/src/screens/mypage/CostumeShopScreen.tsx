@@ -6,6 +6,7 @@ import { COLORS } from '../../constants/theme';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import * as Crypto from 'expo-crypto';
 import Screen from '../../components/ui/Screen';
+import Reauthenticate from '../../components/ui/Reauthenticate';
 import { Body, Empty, Heading, LinkRow, Notice, Row } from '../../components/ui/Primitives';
 import { ApiStatus } from '../../components/ui/ApiStatus';
 import LerenButton from '../../components/common/LerenButton';
@@ -63,8 +64,12 @@ export default function CostumeShopScreen() {
   const missing = item?.priceCoin != null && balance != null ? Math.max(0, item.priceCoin - balance) : 0;
   const priceLabel = (product: Costume) => product.owned ? '보유 중' : product.priceCoin === null ? '구매 불가' : product.priceCoin.toLocaleString() + ' 코인';
   const [featured, ...others] = displayedItems;
-  const dismiss = () => { setDetailId(null); setMessage(''); };
-  if (receipt) return <Screen title="구매 완료" tabs onBack={() => setReceipt(null)}>
+  // 구매 결과를 받기 전에는 상세를 닫지 않고, 영수증에서는 먼저 해당 상품으로 돌아갑니다.
+  const dismiss = () => {
+    if (action.busy || pendingItemId) return;
+    setDetailId(null); setMessage('');
+  };
+  if (receipt) return <Screen key="receipt" title="구매 완료" tabs interceptBack onBack={() => setReceipt(null)}>
     <CostumeArt item={receipt.item} size={150} height={202} />
     <Heading>{receipt.item.name}</Heading><Body>내 옷장에 추가했어요.</Body>
     <LerenCard variant="reward">{receipt.spent !== null && <Body>사용한 코인 · {receipt.spent.toLocaleString()}개</Body>}
@@ -72,10 +77,12 @@ export default function CostumeShopScreen() {
     <LerenButton title="내 옷장 보기" onPress={() => router.push('/wardrobe')} />
     <LerenButton title="상점으로" variant="secondary" onPress={() => { setReceipt(null); dismiss(); }} />
   </Screen>;
-  return <Screen title={detailId ? '코스튬 상세' : '코스튬 상점'} tabs onBack={detailId ? dismiss : undefined}>
+  // 상세 화면은 목록의 스크롤 위치와 분리해 미리보기가 보이는 위치에서 시작합니다.
+  return <Screen key={detailId ? 'detail' : 'shop'} title={detailId ? '코스튬 상세' : '코스튬 상점'} tabs
+    interceptBack={!!detailId} onBack={detailId ? dismiss : undefined}>
     <ConfirmDialog visible={!!confirmItem} title="코스튬을 구매할까요?" message={confirmItem?.name ?? ''} confirmLabel="구매하기" busy={action.busy || !!pendingItemId}
       onCancel={() => setConfirmItem(null)} onConfirm={() => { if (confirmItem) void confirmPurchase(confirmItem); }}>
-      {confirmItem && <><CostumeArt item={confirmItem} size={88} height={100} />
+      {confirmItem && <><CostumeArt item={confirmItem} size={88} height={100} animate={false} />
         <Body>상품 가격 · {priceLabel(confirmItem)}</Body>
         {balance != null && confirmItem.priceCoin != null && <Body>구매 후 잔액 · {(balance - confirmItem.priceCoin).toLocaleString()} 코인</Body>}</>}
     </ConfirmDialog>
@@ -91,12 +98,13 @@ export default function CostumeShopScreen() {
         <LerenCard><Body>상품 가격 · {item.priceCoin == null ? '구매 불가' : item.priceCoin.toLocaleString() + ' 코인'}</Body>
           {!!item.classCode && <Body>연결 직업 · {costumeClassName(item.classCode)}</Body>}
           <Body>내 코인 · {balance?.toLocaleString() ?? '—'}</Body></LerenCard>
-        {item.owned ? <LerenButton title="내 옷장 보기" onPress={() => router.push('/wardrobe')} />
+        {action.httpStatus === 401 ? <Reauthenticate />
+          : item.owned ? <LerenButton title="내 옷장 보기" onPress={() => router.push('/wardrobe')} />
           : missing > 0 ? <><LerenCard variant="reward" title={missing.toLocaleString() + '코인이 더 필요해요'} />
             <LerenButton title="탐험에서 코인 모으기" onPress={() => router.push('/explore')} /></>
           : <LerenButton title={item.priceCoin == null ? '구매 불가' : item.priceCoin.toLocaleString() + '코인으로 구매하기'} disabled={item.priceCoin == null || action.busy || !!pendingItemId} loading={action.busy} onPress={() => purchase(item)} />}
       </>}
-      <LerenButton title="다른 코스튬 보기" variant="secondary" onPress={dismiss} />
+      <LerenButton title="다른 코스튬 보기" variant="secondary" disabled={action.busy || !!pendingItemId} onPress={dismiss} />
     </> : <>
       <View style={s.balance}><Body>내 코인</Body><Heading>{balance?.toLocaleString() ?? '—'} 코인</Heading></View>
       <ApiStatus resource={shop} label="코스튬 상품 목록" />

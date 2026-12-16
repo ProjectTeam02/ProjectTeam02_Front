@@ -1,6 +1,7 @@
 
 /** 피그마 19-01, 19-02: 기본·학습 전 마이페이지 */
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import Pressable from '../../components/common/MotionPressable';
 import { router } from 'expo-router';
 import Screen from '../../components/ui/Screen';
 import { Body, Heading, Row } from '../../components/ui/Primitives';
@@ -10,8 +11,7 @@ import LerenCharacter from '../../components/common/LerenCharacter';
 import LerenIcon from '../../components/common/LerenIcon';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { useBackendProfile } from '../../context/BackendProfileContext';
-import { heroImage } from '../../constants/heroImage';
-import { getCostumeImage } from '../../constants/costumeImages';
+import { getPlayerAppearance } from '../../constants/playerAppearance';
 
 function Menu({ icon, title, subtitle, onPress }: { icon: React.ComponentProps<typeof LerenIcon>['name']; title: string; subtitle?: string; onPress: () => void }) {
   return <Pressable onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, paddingHorizontal: 12, gap: 10 }}>
@@ -29,8 +29,7 @@ function MenuBox({ children }: { children: React.ReactNode }) {
 export default function MyPageScreen() {
   const profile = useBackendProfile();
   const p = profile.data;
-  const outfit = p?.equippedCostumes.find(c => c.name);
-  const portrait = getCostumeImage('', outfit?.name ?? undefined) ?? heroImage(p?.characterClass);
+  const { hero: portrait, costume: outfit } = getPlayerAppearance(p);
   const empty = p?.completedStageCount === 0;
 
   return <Screen title="마이페이지" tabs>
@@ -87,12 +86,15 @@ export default function MyPageScreen() {
         {!empty && <View style={{ height: 1, backgroundColor: COLORS.line, marginHorizontal: 12 }} />}
         {!empty && <Menu icon="ChartNoAxesColumn" title="학습 통계" subtitle="개념별 성취도" onPress={() => router.push('/statistics')} />}
       </MenuBox>
-      <Heading>캐릭터와 계정</Heading>
-      <MenuBox>
+    </>}
+    {/* 회원 조회에 실패해도 설정에서 로그아웃하거나 다시 로그인할 수 있습니다. */}
+    <Heading>{p ? '캐릭터와 계정' : '계정'}</Heading>
+    <MenuBox>
+      {!!p && <>
         <Menu icon="Shirt" title="직업 · 보유 코스튬" subtitle="내 옷장" onPress={() => router.push('/wardrobe')} />
         <View style={{ height: 1, backgroundColor: COLORS.line, marginHorizontal: 12 }} />
-        <Menu icon="Settings" title="프로필 · 설정" subtitle="알림과 계정" onPress={() => router.push('/settings')} />
-      </MenuBox>
-    </>}
+      </>}
+      <Menu icon="Settings" title="프로필 · 설정" subtitle={p ? '알림과 계정' : '로그아웃'} onPress={() => router.push('/settings')} />
+    </MenuBox>
   </Screen>;
 }
