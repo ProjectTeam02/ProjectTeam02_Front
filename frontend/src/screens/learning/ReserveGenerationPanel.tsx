@@ -18,30 +18,32 @@ const LABELS = {
   FAILED: '이 요청을 완료하지 못했어요.',
 };
 
-export default function ReserveGenerationPanel({ originalId, onReady }: { originalId: string; onReady: (requestId: string) => void }) {
+export default function ReserveGenerationPanel({ originalId, onReady, checkingProgress }: {
+  originalId: string; onReady: (requestId: string) => void; checkingProgress?: boolean;
+}) {
   const path = REVIEW.reserveGeneration(originalId);
-  const status = useBackend(path, reserveGeneration);
+  const status = useBackend(path, reserveGeneration, true);
   const action = useBackendAction();
   const idempotencyKey = useRef<string | null>(null);
-  const { reload } = status;
+  const { reload, refreshing } = status;
   const job = status.data;
   const waiting = job?.status === 'PENDING_REVIEW';
   const creating = job?.status === 'ACCEPTED' || job?.status === 'GENERATING';
-  const canRequest = status.status === 'success' && (!job || job.status === 'READY');
+  const canRequest = status.status === 'success' && !checkingProgress && (!job || job.status === 'READY');
 
   // 화면을 떠나면 조회를 멈추고, 검수 대기 중에는 생성 중보다 천천히 갱신한다.
   useFocusEffect(useCallback(() => {
-    if (!creating && !waiting) return;
+    if (refreshing || (!creating && !waiting)) return;
     const timer = setTimeout(reload, waiting ? 25000 : 2500);
     return () => clearTimeout(timer);
-  }, [creating, waiting, reload]));
+  }, [creating, waiting, refreshing, reload]));
 
   useEffect(() => {
     if (job?.status === 'READY') onReady(job.requestId);
   }, [job, onReady]);
 
   const request = async () => {
-    if (!canRequest || action.busy) return;
+    if (!canRequest || action.busy || refreshing) return;
     // 전송 결과를 받기 전에는 같은 키를 유지한다. 재조회 자체는 새 문항을 요청하지 않는다.
     idempotencyKey.current ??= randomUUID();
     const accepted = await action.run(path, reserveGeneration, 'POST', undefined, idempotencyKey.current);
@@ -51,13 +53,15 @@ export default function ReserveGenerationPanel({ originalId, onReady }: { origin
   // 조회가 성공해도 새 문제 요청에서 인증이 만료됐으면 재전송을 막습니다.
   if (action.httpStatus === 401) return <><Notice tone="error">새 문제를 요청하려면 다시 로그인해 주세요.</Notice><Reauthenticate /></>;
   if (status.status !== 'success') return <ApiStatus resource={status} label="추가 문제 상태" />;
+  if (checkingProgress && !job) return <Notice>남은 유사 문항을 확인하고 있어요.</Notice>;
   return <ReviewPanel tone={waiting ? 'pending' : creating ? 'soft' : job?.status === 'FAILED' ? 'error' : 'success'}>
     <ReviewPanelTitle>{canRequest ? '준비된 유사 문항을 모두 풀었어요' : '새 문제 요청 상태'}</ReviewPanelTitle>
     <ReviewPanelBody>{job?.failureCode === 'REVIEW_REJECTED' ? '검수에서 보완이 필요해 추가 문제가 등록되지 않았어요.'
       : canRequest ? '이 개념을 더 연습하려면 새 문제를 요청하세요.' : job && LABELS[job.status]}</ReviewPanelBody>
-    {canRequest && <LerenButton title="새 문제 요청" loading={action.busy} onPress={() => void request()} />}
-    {waiting && <LerenButton title="검수 상태 확인" variant="secondary" onPress={reload} />}
-    {job?.status === 'FAILED' && <LerenButton title="요청 상태 다시 확인" variant="secondary" onPress={reload} />}
+    {(creating || waiting) && <ReviewPanelBody>다른 화면으로 이동해도 괜찮아요. 나중에 복습 노트의 ‘유사 문항’에서 진행 상황을 확인할 수 있어요.</ReviewPanelBody>}
+    {canRequest && <LerenButton title="새 문제 요청" loading={action.busy || refreshing} onPress={() => void request()} />}
+    {waiting && <LerenButton title="검수 상태 확인" variant="secondary" loading={refreshing} onPress={reload} />}
+    {job?.status === 'FAILED' && <LerenButton title="요청 상태 다시 확인" variant="secondary" loading={refreshing} onPress={reload} />}
     {!!action.error && canRequest && <Notice tone="error">{action.error}</Notice>}
   </ReviewPanel>;
 }

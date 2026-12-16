@@ -1,7 +1,7 @@
 /** 복습 항목 상세. 원문과 유사 문항은 같은 오답 ID를 쓰고, 목록 복귀에는 버전에 독립적인 행 ID를 쓴다. */
-import { useCallback, useRef, useState } from 'react';
+import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import Screen from '../../components/ui/Screen';
 import { ApiStatus } from '../../components/ui/ApiStatus';
 import Reauthenticate from '../../components/ui/Reauthenticate';
@@ -13,7 +13,8 @@ import { ReviewPanel, ReviewPanelBody, ReviewPanelTitle, ReviewSegments } from '
 import { useBackend, useBackendAction } from '../../hooks/useBackend';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { conceptDecoder, LEARNING_PATHS } from '../../services/learningApi';
-import { reserveOverview, REVIEW, reviewAttempt, type ReviewItem } from '../../services/reviewApi';
+import { REVIEW, reviewAttempt, type ReviewItem } from '../../services/reviewApi';
+import useReserveProgress from './useReserveProgress';
 import ReserveGenerationPanel from './ReserveGenerationPanel';
 
 type Tab = 'original' | 'reserve';
@@ -37,26 +38,15 @@ export default function ReviewItemScreen({ item, conceptTitle, startOnReserve, o
   const title = concept.data?.title ?? conceptTitle;
   // 최신 버전의 보기와 실제로 틀린 원문을 섞지 않는다.
   const exactPreview = !originalId || originalId === item.questionId;
-  const reserve = useBackend(tab === 'reserve' && originalId ? REVIEW.reserve(originalId) : null, reserveOverview);
+  const { reserve, refreshApproved, focused } = useReserveProgress(tab === 'reserve' ? originalId : null);
   const progress = reserve.data;
   const reload = reserve.reload;
-  const hasFocused = useRef(false);
-  useFocusEffect(useCallback(() => {
-    if (hasFocused.current) reload();
-    hasFocused.current = true;
-  }, [reload]));
-  const lastReady = useRef<string | null>(null);
-  // 승인과 진행률 조회 사이에 상태가 바뀔 수 있다. 이미 푼 작업의 READY에는 재조회를 반복하지 않는다.
-  const refreshApproved = useCallback((requestId: string) => {
-    if (lastReady.current === requestId) return;
-    lastReady.current = requestId;
-    reload();
-  }, [reload]);
 
   const openSelected = async () => {
-    if (!originalId || start.busy || busy) return;
+    if (!originalId || start.busy || busy || reserve.refreshing) return;
     const path = tab === 'reserve' ? REVIEW.reserveStart(originalId) : REVIEW.originalStart(originalId);
     const attempt = await start.run(path, reviewAttempt, 'POST');
+    if (!focused.current) return;
     if (attempt) {
       // 상세·응시는 같은 복습 탭의 하위 상태입니다. 결과에서 목록을 열 때 이전 상세가 남지 않게 합니다.
       router.replace({ pathname: '/review', params: {
@@ -94,9 +84,9 @@ export default function ReviewItemScreen({ item, conceptTitle, startOnReserve, o
             <ReviewPanelBody>{progress.nextQuestion.title}</ReviewPanelBody>
           </ReviewPanel>}
           <LerenButton title={progress.attemptId ? '유사 문항 이어 풀기' : '유사 문항 풀기'}
-            loading={start.busy} onPress={() => void openSelected()} />
+            loading={start.busy || reserve.refreshing} onPress={() => void openSelected()} />
         </> : progress.state === 'EXHAUSTED' ?
-          <ReserveGenerationPanel key={originalId} originalId={originalId} onReady={refreshApproved} />
+          <ReserveGenerationPanel key={originalId} originalId={originalId} onReady={refreshApproved} checkingProgress={reserve.refreshing} />
           : <ReviewPanel tone="muted">
             <ReviewPanelTitle>{progress.state === 'EMPTY' ? '아직 유사 문항이 없어요' : '지금 풀 수 있는 유사 문항이 없어요'}</ReviewPanelTitle>
             <ReviewPanelBody>{progress.state === 'EMPTY' ? '이 개념의 문제가 준비되면 여기서 풀 수 있어요.' : '잠시 후 다시 확인하거나 원래 문제를 풀어 보세요.'}</ReviewPanelBody>
