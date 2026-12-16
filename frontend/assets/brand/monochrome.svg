@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="-270 -270 540 540">
+  <path fill="#FFFFFF" d="M-103 -101 H-55 Q-49 -101 -49 -94 V69 H-21 V32 Q-21 29 -18 29 H16 V-4 Q16 -7 19 -7 H54 V-39 Q54 -42 57 -42 H103 Q110 -42 110 -35 V110 Q110 118 102 118 H-102 Q-110 118 -110 110 V-94 Q-110 -101 -103 -101Z"/>
+  <path fill="#FFFFFF" transform="translate(83 -85)" d="M0 -37 L12 -12 L37 0 L12 12 L0 37 L-12 12 L-37 0 L-12 -12 Z"/>
+</svg>
