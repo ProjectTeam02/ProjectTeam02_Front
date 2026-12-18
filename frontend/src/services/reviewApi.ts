@@ -156,12 +156,19 @@ export function reserveOverview(value: unknown) {
 /** 요청형 문항은 백엔드가 승인 상태를 반환한 다음 기존 예비 풀이 흐름에 들어갑니다. */
 export function reserveGeneration(value: unknown) {
   const payload = object(value);
-  if (payload.job === null) return null;
-  const job = object(payload.job);
+  // 기존 APK는 job이 비어 있을 때 요청 버튼을 표시한다. 새 앱은 별도로 전달된 실패 이력도 읽는다.
+  if (payload.job === null && payload.retryableJob == null) return null;
+  const job = object(payload.job === null ? payload.retryableJob : payload.job);
   const status = str(job.status);
   if (status !== 'ACCEPTED' && status !== 'GENERATING' && status !== 'PENDING_REVIEW'
     && status !== 'READY' && status !== 'FAILED') throw new BackendError('추가 문항 요청 상태를 확인할 수 없습니다.', 0, 'INVALID_RESPONSE');
-  return { requestId: id(job.requestId), conceptId: id(job.conceptId), status, count: reviewCount(job.questionCount),
+  const count = reviewCount(job.questionCount);
+  const canRetry = job.canRetry === undefined ? false : bool(job.canRetry);
+  // 재요청 허용 여부는 서버가 확정한다. 진행 중이거나 이미 저장한 문항이 있으면 재시도하지 않는다.
+  if ((payload.job === null && !canRetry) || (canRetry && (status !== 'FAILED' || count !== 0))) {
+    throw new BackendError('추가 문항 재요청 여부를 확인할 수 없습니다.', 0, 'INVALID_RESPONSE');
+  }
+  return { requestId: id(job.requestId), conceptId: id(job.conceptId), status, count, canRetry,
     failureCode: nullableStr(job.failureCode) } as const;
 }
 
