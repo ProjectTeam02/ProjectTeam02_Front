@@ -152,6 +152,7 @@ export const conversationDecoder = (v: unknown) => {
   const d = object(v);
   return {
     conversationId: str(d.conversationId),
+    title: nullableStr(d.title ?? null),
     entryPoint: nullableStr(d.entryPoint ?? null),
     contextConceptId: nullableStr(d.contextConceptId ?? null),
     contextStageId: nullableStr(d.contextStageId ?? null),

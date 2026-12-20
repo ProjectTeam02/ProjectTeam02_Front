@@ -6,13 +6,13 @@ import { backendRequest, historyDecoder, quizDecoder, dependenciesDecoder, membe
 test.beforeEach(() => { process.env.EXPO_PUBLIC_API_URL = 'http://localhost:3000'; });
 test('개념 대화를 다시 열 때 저장된 맥락을 읽고 기존 자유 대화도 허용한다', () => {
   const card = {
-    conversationId: 'card-conversation', entryPoint: 'CONCEPT',
+    conversationId: 'card-conversation', entryPoint: 'CONCEPT', title: '화폐의 세 가지 기능',
     contextConceptId: '9ab13fa1-012a-412b-9100-0170f9cbead1', contextStageId: '075dd154-fd5b-420f-98b7-ff2213ed038b',
     createdAt: '2026-12-03T00:00:00Z',
   };
   const legacy = { conversationId: 'old-conversation', createdAt: '2026-12-02T00:00:00Z' };
   assert.deepEqual(conversationsDecoder({ total: 2, items: [card, legacy] }).items, [
-    card, { ...legacy, entryPoint: null, contextConceptId: null, contextStageId: null },
+    card, { ...legacy, title: null, entryPoint: null, contextConceptId: null, contextStageId: null },
   ]);
 });
 test('인증 헤더·정확한 경로를 사용하며 빈 이력은 성공으로 반환한다', async t => {

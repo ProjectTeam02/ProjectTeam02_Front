@@ -12,7 +12,7 @@ import { Body, Heading, LinkRow, Notice } from '../../components/ui/Primitives';
 import LerenButton from '../../components/common/LerenButton';
 import ReviewItemScreen from './ReviewItemScreen';
 import { ReviewGreeting, ReviewHero, ReviewPanel, ReviewPanelBody, ReviewPanelTitle, ReviewQuestionRow, ReviewRow, ReviewTabs } from '../../components/game/ReviewFigmaUI.tsx';
-import { notebookView } from './reviewNotebook';
+import { notebookPosition, notebookView, type NotebookPosition } from './reviewNotebook';
 import ReviewMissionScreen, { missionNavigation } from './ReviewMissionScreen';
 import { useAuth } from '../../context/AuthContext';
 import { useBackend, useBackendAction } from '../../hooks/useBackend';
@@ -26,30 +26,36 @@ const PAGE_SIZE = 10;
 const EMPTY_REVIEW_ITEMS: ReviewItem[] = [];
 
 export default function ReviewScreen() {
-  const params = useLocalSearchParams<{ attemptId?: string; filter?: string; reserveFor?: string; itemId?: string; stageId?: string }>();
+  const params = useLocalSearchParams<Partial<Record<keyof NotebookPosition, string>> & {
+    attemptId?: string; reserveFor?: string; itemId?: string; stageId?: string;
+  }>();
   const { session } = useAuth();
   const reserveFor = isLearningId(params.reserveFor) ? params.reserveFor : undefined;
   const itemId = isLearningId(params.itemId) ? params.itemId : undefined;
   const stageId = isLearningId(params.stageId) ? params.stageId : undefined;
+  const position = notebookPosition(params);
   if (params.attemptId) {
+    // 응시 번호를 제거하고 출발한 위치만 복원합니다. 연속 풀이에서 이전 응시가 다시 열리지 않습니다.
+    const onBack = () => router.replace({ pathname: '/review', params: position });
     return isLearningId(params.attemptId)
       ? <ReviewMissionScreen key={`${session?.user.userId}:${reserveFor ?? params.attemptId}`}
-          attemptId={params.attemptId} originalId={reserveFor} itemId={itemId} stageId={stageId} />
+          attemptId={params.attemptId} originalId={reserveFor} itemId={itemId} stageId={stageId} onBack={onBack} />
       : <Screen title="복습 임무" tabs {...missionNavigation}><Notice tone="error">복습 응시 번호가 올바르지 않아요.</Notice><LerenButton title="복습 노트 보기" onPress={missionNavigation.onBack} /></Screen>;
   }
-  const initialFilter: ReviewFilter = params.filter === 'WRONG' || params.filter === 'BOOKMARK' ? params.filter : 'ALL';
-  return <Notebook key={`${session?.user.userId ?? 'guest'}:${initialFilter}:${reserveFor ?? ''}:${itemId ?? ''}`}
-    initialFilter={initialFilter} reserveFor={reserveFor} itemId={itemId} />;
+  return <Notebook key={JSON.stringify([session?.user.userId, position, reserveFor, itemId])}
+    position={position} reserveFor={reserveFor} itemId={itemId} />;
 }
 
-function Notebook({ initialFilter, reserveFor, itemId }: { initialFilter: ReviewFilter; reserveFor?: string; itemId?: string }) {
+function Notebook({ position, reserveFor, itemId }: { position: NotebookPosition; reserveFor?: string; itemId?: string }) {
   const { session } = useAuth();
   const token = session?.accessToken;
-  const [filter, setFilter] = useState<ReviewFilter>(initialFilter);
-  const [requestedPage, setPage] = useState(1);
+  const [filter, setFilter] = useState<ReviewFilter>(position.filter);
+  const [requestedPage, setPage] = useState(Number(position.page));
   const [selectedKey, setSelected] = useState<string | null>(null);
   // 개념별 문항은 잠시 들어가는 하위 목록입니다. 이전 탭과 페이지를 함께 기억합니다.
-  const [conceptView, setConceptView] = useState<{ id: string; previousFilter: ReviewFilter; previousPage: number }>();
+  const [conceptView, setConceptView] = useState(() => position.conceptId ? {
+    id: position.conceptId, previousFilter: position.previousFilter ?? 'ALL', previousPage: Number(position.previousPage ?? 1),
+  } : undefined);
   const conceptFilter = conceptView?.id;
   const [showConcepts, setShowConcepts] = useState(false);
   const [loadResult, setLoadResult] = useState<{
@@ -66,7 +72,8 @@ function Notebook({ initialFilter, reserveFor, itemId }: { initialFilter: Review
     ? loadResult : null;
   // 새 목록이 오면 선택한 행도 함께 갱신한다. 재조회 중에는 같은 세션의 상세와 탭만 유지한다.
   const items = loadResult && loadResult.token === token ? loadResult.items : EMPTY_REVIEW_ITEMS;
-  const selected = selectedKey ? items.find(item => reviewItemKey(item) === selectedKey)
+  const detailKey = selectedKey ?? position.detailId;
+  const selected = detailKey ? items.find(item => reviewItemKey(item) === detailKey)
     : reserveFor ? items.find(item => itemId ? item.reviewItemId === itemId : item.originalQuestionId === reserveFor)
       : undefined;
   const loading = !!token && !currentLoad && items.length === 0;
@@ -126,13 +133,32 @@ function Notebook({ initialFilter, reserveFor, itemId }: { initialFilter: Review
   const label = (item: ReviewItem) => item.conceptId ? conceptNames.get(item.conceptId) ?? '복습 문항' : '복습 문항';
   const refresh = () => setReloadCount(value => value + 1);
 
+  // 개념별 목록에서 시작했다면 필터 해제 전후의 탭과 페이지를 모두 보존합니다.
+  const listPosition = {
+    filter, page: String(page),
+    ...(conceptView && {
+      conceptId: conceptView.id, previousFilter: conceptView.previousFilter, previousPage: String(conceptView.previousPage),
+    }),
+  };
+  // 응시 대상과 복귀할 행을 구분합니다. 추천 복습은 이 행과 무관한 문제도 출제됩니다.
+  const openAttempt = (attemptId: string, tab?: 'original' | 'reserve') => {
+    router.replace({ pathname: '/review', params: {
+      attemptId, ...listPosition,
+      ...(selected && { detailId: reviewItemKey(selected), detailTab: tab ?? 'original' }),
+      ...(tab && selected?.originalQuestionId && {
+        reserveFor: selected.originalQuestionId,
+        ...(selected.reviewItemId && { itemId: selected.reviewItemId }),
+        ...(selected.sourceStageId && { stageId: selected.sourceStageId }),
+      }),
+    } });
+  };
+
   // 같은 시작 요청으로 유효한 응시를 재개하거나 서버가 복구한 새 응시 ID를 받습니다.
   const openReview = async (missionId?: string) => {
     if (start.busy) return;
     const attempt = await start.run(REVIEW.start(missionId), reviewAttempt, 'POST');
     if (attempt) {
-      // 같은 주소의 복습 노트를 중첩하지 않고 현재 탭을 응시 화면으로 바꿉니다.
-      router.replace({ pathname: '/review', params: { attemptId: attempt.attemptId } });
+      openAttempt(attempt.attemptId);
     } else {
       // 복구 중 적격 문항이 사라지거나 다른 기기에서 임무를 완료했을 수 있습니다.
       refresh();
@@ -148,12 +174,17 @@ function Notebook({ initialFilter, reserveFor, itemId }: { initialFilter: Review
     </Screen>;
   }
 
+  const closeDetail = () => {
+    if ((position.detailId || reserveFor) && !selectedKey) router.replace({ pathname: '/review', params: listPosition });
+    else setSelected(null);
+  };
   if (selected) return <ReviewItemScreen
-    key={reviewItemKey(selected)} item={selected} conceptTitle={label(selected)} startOnReserve={!!reserveFor && !selectedKey}
-    onBack={() => { if (reserveFor && !selectedKey) router.replace('/review'); else setSelected(null); }}
+    key={reviewItemKey(selected)} item={selected} conceptTitle={label(selected)}
+    startOnReserve={!selectedKey && (position.detailTab === 'reserve' || !!reserveFor)}
+    onBack={closeDetail} onStarted={openAttempt}
     onSaved={saved => {
       // 오답 이력이 없는 저장 전용 문제는 해제하는 즉시 목록으로 돌아간다.
-      if (!saved && selected.wrongCount === 0) setSelected(null);
+      if (!saved && selected.wrongCount === 0) closeDetail();
       refresh();
     }}
     onStartRecommended={() => void openReview()} busy={start.busy} error={start.error}
@@ -175,7 +206,7 @@ function Notebook({ initialFilter, reserveFor, itemId }: { initialFilter: Review
   </>;
   return <><Screen title="복습 노트" tabs back footer={footer} onBack={closeWithinNotebook} interceptBack={!!closeWithinNotebook}
     onTabPress={(path, navigate) => path === '/review' && closeWithinNotebook ? closeWithinNotebook() : navigate()}>
-    {!loading && !loadError && !selectedKey && reserveFor && <Notice>이 문항은 현재 복습 목록에 없어요.</Notice>}
+    {!loading && !loadError && !selectedKey && (reserveFor || position.detailId) && <Notice>이 문항은 현재 복습 목록에 없어요.</Notice>}
     {loading && <LoadingSkeleton rows={2} label="복습 문항을 불러오는 중이에요." />}
     {!!loadError && <><Notice tone="error">{loadError}</Notice><LerenButton title="복습 문항 다시 불러오기" variant="secondary" onPress={refresh} /></>}
     {ready && <>

@@ -19,7 +19,7 @@ import { LearningProgressProvider } from '../context/LearningProgressContext';
 import { LearningContentProvider } from '../context/LearningContentContext';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { BackendProfileProvider, useBackendProfile } from '../context/BackendProfileContext';
-import { PushNotificationProvider } from '../context/PushNotificationContext';
+import { PushNotificationProvider, usePushNotifications } from '../context/PushNotificationContext';
 import { remotePushUnavailableReason } from '../services/notificationApi';
 import { createReminderNavigation, type ReminderPath } from '../services/reminderNavigation';
 import { COLORS, LAYOUT, TYPOGRAPHY } from '../constants/theme';
@@ -84,6 +84,7 @@ function InitialJobGate({ reminders }: { reminders: ReturnType<typeof createRemi
   const { session, sessionRevision } = useAuth();
   const profile = useBackendProfile();
   const pathname = usePathname();
+  const push = usePushNotifications();
 
   // 네이티브 리스너가 설치된 시점과 관계없이 클릭 당시의 계정과 경로를 사용합니다.
   const openReminder = useEffectEvent((path?: ReminderPath) => {
@@ -92,7 +93,12 @@ function InitialJobGate({ reminders }: { reminders: ReturnType<typeof createRemi
     const ready = profile.status === 'success' && profile.data?.userId === account.userId && !!profile.data?.characterClass;
     const destination = reminders.take({ ...account, pathname, ready });
     if (destination === '/login') router.replace('/login');
-    else if (destination) router.push(destination);
+    // 현재 열어 둔 알림 설정을 중복으로 쌓아 저장 전 편집값을 가리지 않습니다.
+    else if (destination && !(destination === '/notifications' && pathname === destination)) router.push(destination);
+  });
+
+  const openTest = useEffectEvent(async (testId: string) => {
+    if (await push.test.confirmTap(testId)) openReminder('/notifications');
   });
 
   useEffect(() => {
@@ -100,7 +106,7 @@ function InitialJobGate({ reminders }: { reminders: ReturnType<typeof createRemi
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
     void import('expo-notifications').then(source => {
-      if (!cancelled) unsubscribe = reminders.subscribe(source, path => openReminder(path));
+      if (!cancelled) unsubscribe = reminders.subscribe(source, path => openReminder(path), id => { void openTest(id); });
     }).catch(() => {
       // 네이티브 알림 모듈이 없더라도 기존 로그인과 화면 이동은 계속 허용합니다.
     });

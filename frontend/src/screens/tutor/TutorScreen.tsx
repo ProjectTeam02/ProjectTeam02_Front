@@ -5,7 +5,7 @@ import { Image, Platform, StyleSheet, Text, View, useWindowDimensions, type Scro
 import Pressable from '../../components/common/MotionPressable';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import Screen from '../../components/ui/Screen';
-import { Body, Chip, Heading, LinkRow, Notice, Row } from '../../components/ui/Primitives';
+import { Body, Chip, Heading, Notice, Row } from '../../components/ui/Primitives';
 import { ApiStatus } from '../../components/ui/ApiStatus';
 import Reauthenticate from '../../components/ui/Reauthenticate';
 import LerenButton from '../../components/common/LerenButton';
@@ -16,6 +16,8 @@ import { isTutorSubmitKey, PAGE_SIZE, receivedTutorPage, tutorReplyStatus, visib
 import { useTutorDrafts } from './TutorDraftContext';
 import { withoutTutorCitationIds } from './tutorReferences';
 import { starterScope, tutorSuggestions } from './tutorSuggestions';
+import { conversationTitle } from './conversationTitle';
+import { TutorRoomRow, TutorTitleButton, TutorTitleSheet, type TitleTarget } from './TutorTitle';
 import LearningReferences from '../../components/game/LearningReferences';
 import { useAuth } from '../../context/AuthContext';
 import { useBackend, useBackendAction } from '../../hooks/useBackend';
@@ -50,10 +52,11 @@ function TutorChat({ question: initialQuestion, concept, conceptId, stageId }: {
   const entry = JSON.stringify([conceptId, stageId, conceptId ? undefined : concept, initialQuestion]);
   const [selectedConversation, setSelectedConversation] = useState(() => drafts.resume(entry));
   const conversation = selectedConversation?.conversationId;
-  const [showHistory, setShowHistory] = useState(false);
+  const [editing, setEditing] = useState<TitleTarget | null>(null);
   // 기록에서 연 방을 복원한 경우에도, 방을 만들기 전 쓰던 질문은 목록을 닫아 다시 찾을 수 있습니다.
   const freeDraft = conversation ? drafts.read(entry, null) : undefined;
-  const [openedFromHistory, setOpenedFromHistory] = useState(!!freeDraft);
+  const [view, setView] = useState<'chat' | 'list' | 'detail'>(freeDraft ? 'detail' : 'chat');
+  const showHistory = view === 'list';
   const [input, setInput] = useState(() => drafts.read(entry, selectedConversation) ?? (conversation ? '' : initialQuestion));
   const updateInput = (value: string) => {
     drafts.save(entry, selectedConversation, value);
@@ -85,10 +88,11 @@ function TutorChat({ question: initialQuestion, concept, conceptId, stageId }: {
   const navigation = useNavigation();
   const openLinkedLesson = () => {
     if (!isLearningId(activeStageId)) return;
-    // 같은 수업에서 질문했다면 보고 있던 쪽으로 돌아가고, 다른 대화의 수업은 별도로 엽니다.
+    // 수업에서 곧바로 질문했다면 보던 쪽으로 돌아갑니다. 목록에서 연 방은 뒤로가기가
+    // 목록으로 연결되므로 수업을 따로 열어 해당 대화로 복귀할 수 있게 합니다.
     const stack = navigation.getState();
     const previous = stack?.routes[stack.index - 1];
-    if (previous?.name === 'lesson' && previous.params && 'stageId' in previous.params
+    if (view === 'chat' && previous?.name === 'lesson' && previous.params && 'stageId' in previous.params
       && previous.params.stageId === activeStageId) {
       router.back();
     } else {
@@ -156,17 +160,15 @@ function TutorChat({ question: initialQuestion, concept, conceptId, stageId }: {
     if (sending.current || action.busy) return;
     setHistoryCreateFailed(false);
     setTypingId(null);
-    beforeHistory.current ??= {
-      conversation: selectedConversation, input, messagePage, notice, failedQuestion,
-    };
-    setShowHistory(true);
+    // 목록에서 원래 방을 다시 열어 입력을 바꿨다면 가장 최근 초안을 복귀 지점으로 갱신합니다.
+    if (!beforeHistory.current || beforeHistory.current.conversation?.conversationId === conversation) {
+      beforeHistory.current = { conversation: selectedConversation, input, messagePage, notice, failedQuestion };
+    }
+    setView('list');
   };
-  const closeHistory = () => {
-    if (sending.current || action.busy) return;
-    setTypingId(null);
+  const restoreOriginal = () => {
     const previous = beforeHistory.current;
-    // 저장된 채팅을 열었다가 목록을 닫으면 목록을 열기 직전 채팅과 작성 중인 질문을 복원합니다.
-    if (previous && openedFromHistory) {
+    if (previous && previous.conversation?.conversationId !== conversation) {
       drafts.select(entry, previous.conversation);
       setSelectedConversation(previous.conversation);
       setInput(previous.input);
@@ -175,24 +177,24 @@ function TutorChat({ question: initialQuestion, concept, conceptId, stageId }: {
       setFailedQuestion(previous.failedQuestion);
       setSnapshot(null);
     }
+  };
+  const closeHistory = () => {
+    if (sending.current || action.busy) return;
+    setTypingId(null);
+    restoreOriginal();
     beforeHistory.current = null;
-    setOpenedFromHistory(false);
-    setShowHistory(false);
+    setView('chat');
   };
   const select = (room: TutorConversation, fromHistory = false) => {
     if (action.busy) return;
-    // 같은 방을 다시 누르면 입력 중인 초안과 재시도 상태를 바꾸지 않고 목록만 닫습니다.
-    if (fromHistory && conversation === room.conversationId) {
-      if (!openedFromHistory) beforeHistory.current = null;
-      setShowHistory(false);
-      return;
-    }
+    // 같은 방을 골라도 뒤로가기는 방금 본 목록을 거칩니다. 목록 페이지도 유지합니다.
+    setView(fromHistory ? 'detail' : 'chat');
+    if (fromHistory && conversation === room.conversationId) return;
     if (fromHistory && beforeHistory.current?.conversation?.conversationId === room.conversationId) {
-      closeHistory();
+      restoreOriginal();
       return;
     }
     if (!sending.current) revealLatest.current = false;
-    setOpenedFromHistory(fromHistory);
     const retry = requests.question(room.conversationId);
     if (fromHistory) {
       drafts.select(entry, room);
@@ -202,7 +204,17 @@ function TutorChat({ question: initialQuestion, concept, conceptId, stageId }: {
       drafts.bind(entry, room, input);
     }
     setFailedQuestion(retry); setTypingId(null); setSnapshot(null);
-    setSelectedConversation(room); setMessagePage(1); setShowHistory(false); setNotice('');
+    setSelectedConversation(room); setMessagePage(1); setNotice('');
+  };
+  // 대화 제목만 교체합니다. 보고 있던 답변 페이지, 질문 입력값, 재시도 키는 보존합니다.
+  const savedTitle = (room: TutorConversation) => {
+    drafts.rename(room);
+    if (room.conversationId === conversation) setSelectedConversation(room);
+    if (beforeHistory.current?.conversation?.conversationId === room.conversationId) {
+      beforeHistory.current.conversation = room;
+    }
+    setEditing(null);
+    conversations.reload();
   };
   const create = async () => {
     setHistoryCreateFailed(false);
@@ -241,6 +253,8 @@ function TutorChat({ question: initialQuestion, concept, conceptId, stageId }: {
       });
       // 다음 GET이 진행되는 동안 성공 시에는 방금 받은 답변까지, 실패 시에는 직전 대화까지 유지합니다.
       if (result) {
+        // 빈 방에서 첫 질문을 보낸 경우 서버 목록의 기본 제목도 새로 읽습니다.
+        if (!room.title) conversations.reload();
         const next = receivedTutorPage(roomId, messagePage, page, result);
         setSnapshot(next);
         setMessagePage(next.page);
@@ -308,12 +322,14 @@ function TutorChat({ question: initialQuestion, concept, conceptId, stageId }: {
     {input.length > 4000 && <Body muted>메시지는 최대 4000자까지 보낼 수 있어요.</Body>}
     {usage.data && <Text style={s.quota}>오늘 남은 질문 {usage.data.remaining} / {usage.data.dailyLimit}회</Text>}
   </>;
-  const inHistory = showHistory || openedFromHistory;
-  // 대화 기록에서 연 방은 같은 탭으로 목록을 다시 보고, 목록에서는 원래 채팅으로 돌아갑니다.
+  const listed = conversations.data?.items.find(item => item.conversationId === conversation);
+  const firstQuestion = messagePage === 1 ? visibleMessages.find(item => item.role === 'USER')?.content : undefined;
+  const title = selectedConversation ? conversationTitle(listed ?? selectedConversation, firstQuestion) : '';
+  // 상단 화살표, 기기 뒤로가기, 현재 탭 다시 누르기 모두 상세 → 목록 → 원래 화면 순서입니다.
+  const historyBack = showHistory ? closeHistory : view === 'detail' ? openHistory : undefined;
   const onTabPress = (path: string, navigate: () => void) => {
     if (path !== '/tutor') navigate();
-    else if (showHistory) closeHistory();
-    else if (openedFromHistory) openHistory();
+    else historyBack?.();
   };
   // 한꺼번에 여러 조회가 실패해도 재로그인 버튼은 한 번만 보여 주고 기존 대화는 숨깁니다.
   if ([action, conversations, messages, usage, health, storedConcept].some(resource => resource.httpStatus === 401)) {
@@ -322,15 +338,22 @@ function TutorChat({ question: initialQuestion, concept, conceptId, stageId }: {
       <Reauthenticate />
     </Screen>;
   }
-  return <Screen title="AI 튜터" tabs onBack={inHistory ? closeHistory : undefined} footer={!showHistory ? composer : undefined}
-    interceptBack={inHistory} onTabPress={onTabPress}
+  return <Screen title="AI 튜터" tabs onBack={historyBack} footer={!showHistory ? composer : undefined}
+    interceptBack={view !== 'chat'} onTabPress={onTabPress}
+    titleAccessory={!showHistory && conversation ? <TutorTitleButton title={title} disabled={isSending || action.busy}
+      onEdit={() => setEditing({ conversationId: conversation, title })} /> : null}
     scrollRef={messageScroll} onContentSizeChange={revealNewMessage}
     right={<Pressable accessibilityRole="button" accessibilityLabel="대화 목록" disabled={isSending || action.busy} onPress={showHistory ? closeHistory : openHistory}>
       <Image source={tutorHeader} resizeMode="contain" style={s.headerImage} />
     </Pressable>}>
     {showHistory ? <>
       <Heading>나의 대화</Heading><ApiStatus resource={conversations} label="대화 목록" empty={conversations.data?.total === 0} />
-      {conversations.data?.items.map((c, i) => <LinkRow key={c.conversationId} title={`대화 ${(conversationPage - 1) * 10 + i + 1}${conversation === c.conversationId ? ' · 선택됨' : ''}`} subtitle={new Date(c.createdAt).toLocaleString('ko-KR')} onPress={() => select(c, true)} />)}
+      {conversations.data?.items.map(room => {
+        const name = conversationTitle(room);
+        return <TutorRoomRow key={room.conversationId} title={name} selected={conversation === room.conversationId}
+          createdAt={room.createdAt} disabled={action.busy} onOpen={() => select(room, true)}
+          onEdit={() => setEditing({ conversationId: room.conversationId, title: name })} />;
+      })}
       {(conversationPage > 1 || (conversations.data?.total ?? 0) > 10) && <Row><LerenButton title="이전 대화" style={s.page} variant="secondary" disabled={conversationPage <= 1 || action.busy} onPress={() => setConversationPage(p => p - 1)} /><LerenButton title="다음 대화" style={s.page} variant="secondary" disabled={!conversations.data || conversationPage * 10 >= conversations.data.total || action.busy} onPress={() => setConversationPage(p => p + 1)} /></Row>}
       <LerenButton title="새 대화 시작하기" disabled={action.busy} loading={action.busy} onPress={create} />
     </> : <>
@@ -402,7 +425,8 @@ function TutorChat({ question: initialQuestion, concept, conceptId, stageId }: {
       </>}
       {usage.data?.remaining === 0 && <Notice>오늘의 질문을 모두 사용했어요.</Notice>}
     </>}
-    {!!notice && <Notice tone="success">{notice}</Notice>}
+    {!showHistory && !!notice && <Notice tone="success">{notice}</Notice>}
+    {editing && <TutorTitleSheet target={editing} onClose={() => setEditing(null)} onSaved={savedTitle} />}
     {showHistory && historyCreateFailed && !!action.error && <Notice tone="error">{action.error}</Notice>}
     {!showHistory && !checkingReply && !!failedQuestion && <>
       <Notice tone="error">{action.error || '질문을 보내지 못했어요.'} 작성한 질문은 그대로 남아 있어요.</Notice>

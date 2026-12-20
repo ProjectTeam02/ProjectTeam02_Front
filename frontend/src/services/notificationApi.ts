@@ -1,5 +1,5 @@
 /** OS 알림 권한과 Android 학습 알림 채널 상태에 맞춰 서버의 기기별 Expo 푸시 토큰을 갱신합니다. */
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Crypto from 'expo-crypto';
@@ -9,9 +9,34 @@ import { BackendError, backendRequest, object, bool, str } from './backend';
 
 const DEVICE_PATH = '/api/v1/users/me/devices';
 const DEVICE_UUID_KEY = 'leren-device-uuid';
+const TEST_KEY = 'leren-last-push-test';
+const CHANNEL = 'default';
 
-export type PushPermission = { granted: boolean; canAskAgain: boolean };
+// 서버 등록에는 두 조건을 합친 granted를 쓰고 화면에는 OS 권한과 채널을 각각 표시합니다.
+export type PushPermission = {
+  granted: boolean;
+  appGranted: boolean;
+  channelEnabled: boolean | null;
+  canAskAgain: boolean;
+};
 export type PushRegistration = PushPermission & { registered: boolean };
+
+/** 지원하는 Android에서는 해당 앱·채널로 바로 이동하고 제조사 설정이 다르면 앱 상세로 돌아갑니다. */
+export async function openNotificationSettings(channelOnly = false): Promise<void> {
+  const app = Constants.expoConfig?.android?.package;
+  if (Platform.OS === 'android' && Number(Platform.Version) >= 26 && app) {
+    try {
+      await Linking.sendIntent(channelOnly ? 'android.settings.CHANNEL_NOTIFICATION_SETTINGS' : 'android.settings.APP_NOTIFICATION_SETTINGS', [
+        { key: 'android.provider.extra.APP_PACKAGE', value: app },
+        ...(channelOnly ? [{ key: 'android.provider.extra.CHANNEL_ID', value: CHANNEL }] : []),
+      ]);
+      return;
+    } catch {
+      // 전용 인텐트를 처리하지 않는 기기에서도 사용자가 설정으로 진입할 수 있게 합니다.
+    }
+  }
+  await Linking.openSettings();
+}
 
 export function remotePushUnavailableReason(): string | null {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return '웹에서는 설정만 저장돼요. 설치한 앱에서 알림을 허용해 주세요.';
@@ -36,6 +61,39 @@ function getDeviceUuid(): Promise<string> {
     })().catch(error => { uuidTask = undefined; throw error; });
   }
   return uuidTask;
+}
+
+/** 앱이 종료된 뒤 알림을 눌러도 같은 사용자의 마지막 테스트만 확인하도록 식별자를 남깁니다. */
+export async function isRecentPushTest(userId: string, testId: string): Promise<boolean> {
+  try {
+    const saved = JSON.parse(await SecureStore.getItemAsync(TEST_KEY) ?? 'null');
+    const age = Date.now() - saved?.sentAt;
+    return saved?.userId === userId && saved.testId === testId && age >= 0 && age < 10 * 60_000;
+  } catch {
+    return false;
+  }
+}
+
+/** 발송 대상은 서버가 현재 계정의 기기 등록에서 찾습니다. Expo 접수 응답은 수신 확인과 구분합니다. */
+export async function requestTestPush(accessToken: string, userId: string, testId: string): Promise<void> {
+  const captured = generation;
+  const assertCurrent = () => {
+    if (activeToken !== accessToken || generation !== captured || remotePushUnavailableReason()) {
+      throw new Error('기기 연결을 다시 확인해 주세요.');
+    }
+  };
+  assertCurrent();
+  const deviceUuid = await getDeviceUuid();
+  assertCurrent();
+  await SecureStore.setItemAsync(TEST_KEY, JSON.stringify({ userId, testId, sentAt: Date.now() }));
+  assertCurrent();
+  await backendRequest(accessToken, `${DEVICE_PATH}/test-push`, value => {
+    const data = object(value);
+    if (data.accepted !== true || data.testId !== testId) {
+      throw new BackendError('테스트 요청을 확인하지 못했어요.', 0, 'INVALID_RESPONSE');
+    }
+  }, { method: 'POST', body: { deviceUuid, testId } });
+  assertCurrent();
 }
 
 const deviceDecoder = (value: unknown) => {
@@ -118,12 +176,33 @@ export async function detachPushDevice(accessToken: string): Promise<boolean> {
   }
 }
 
+class TokenTimeout extends Error {}
 function withTimeout<T>(task: Promise<T>, milliseconds: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('푸시 토큰 발급 시간이 초과되었어요. 다시 시도해 주세요.')), milliseconds);
+    timer = setTimeout(() => reject(new TokenTimeout()), milliseconds);
   });
   return Promise.race([task, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** SDK 오류에는 응답 원문이 포함될 수 있어 확인한 원인별로 안전한 조치만 표시합니다. */
+function tokenIssue(error: unknown): Error {
+  const { code, message } = (error ?? {}) as { code?: string; message?: string };
+  if (code === 'ERR_NOTIFICATIONS_NETWORK_ERROR') return new Error('푸시 등록 서비스에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.');
+  if (code === 'ERR_NOTIFICATIONS_SERVER_ERROR') return new Error('푸시 등록 서비스에서 기기를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.');
+  if (Platform.OS === 'android') {
+    if (/AUTHENTICATION_FAILED|FIS_AUTH_ERROR/.test(message ?? '')) {
+      return new Error(Device.isDevice
+        ? 'Google 푸시 인증에 실패했어요. Google Play 서비스를 확인한 뒤 다시 연결해 주세요.'
+        : '에뮬레이터의 Google 푸시 인증에 실패했어요. 인터넷에 연결한 상태로 기기를 다시 시작한 뒤 재시도해 주세요.');
+    }
+    if (/INVALID_SENDER|BAD_CONFIG|Unable to get Firebase Messaging instance/i.test(message ?? '')) {
+      return new Error('앱의 Firebase 설정을 확인해야 해요. 개발팀에 알려 주세요.');
+    }
+    if (!Device.isDevice) return new Error('푸시 토큰을 받지 못했어요. 에뮬레이터의 Google Play 서비스와 인터넷 연결을 확인해 주세요.');
+  }
+  return new Error(error instanceof TokenTimeout ? '푸시 토큰 발급 시간이 초과되었어요. 다시 시도해 주세요.'
+    : '푸시 토큰을 받지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.');
 }
 
 async function registerDevice(
@@ -138,13 +217,13 @@ async function registerDevice(
   if (!isCurrent()) return null;
 
   // Android 13 이상에서는 권한 요청 전에 알림 채널을 준비합니다.
-  let channelBlocked = false;
+  let channelEnabled: boolean | null = null;
   if (Platform.OS === 'android') {
-    const channel = await Notifications.setNotificationChannelAsync('default', {
+    const channel = await Notifications.setNotificationChannelAsync(CHANNEL, {
       name: '학습 알림', importance: Notifications.AndroidImportance.HIGH, sound: 'default',
     });
     // OS가 돌려준 실제 채널 설정을 매번 확인합니다. 채널 미지원 기기(null)는 앱 권한만 적용합니다.
-    channelBlocked = channel?.importance === Notifications.AndroidImportance.NONE;
+    if (channel) channelEnabled = channel.importance !== Notifications.AndroidImportance.NONE;
   }
   if (!isCurrent()) return null;
 
@@ -153,14 +232,16 @@ async function registerDevice(
   let permission = await Notifications.getPermissionsAsync();
   if (!isCurrent()) return null;
   // 권한 조회 도중에도 전체 끄기가 저장될 수 있어 시스템 창을 열기 직전에 확인합니다.
-  if (!channelBlocked && requestVersion === permissionRequestVersion && !granted(permission) && permission.canAskAgain) {
+  if (requestVersion === permissionRequestVersion && !granted(permission) && permission.canAskAgain) {
     permission = await Notifications.requestPermissionsAsync();
   }
   if (!isCurrent()) return null;
   // 개별 채널은 앱 권한 팝업으로 복구할 수 없으므로 기기 설정으로 안내하고 기존 토큰을 비웁니다.
-  const permissionState = channelBlocked
-    ? { granted: false, canAskAgain: false }
-    : { granted: granted(permission), canAskAgain: permission.canAskAgain };
+  const appGranted = granted(permission);
+  const permissionState = {
+    granted: appGranted && channelEnabled !== false, appGranted, channelEnabled,
+    canAskAgain: !appGranted && permission.canAskAgain,
+  };
   onPermission(permissionState);
   const deviceUuid = await getDeviceUuid();
   if (!isCurrent()) return null;
@@ -184,10 +265,7 @@ async function registerDevice(
       if (!result.data?.trim()) throw new Error('푸시 토큰을 받지 못했어요.');
       pushToken = result.data;
     } catch (error) {
-      if (Platform.OS === 'android' && !Device.isDevice) {
-        throw new Error('푸시 토큰을 받지 못했어요. 에뮬레이터의 Google Play 서비스와 인터넷 연결을 확인해 주세요.');
-      }
-      throw error;
+      throw tokenIssue(error);
     }
   }
   if (!isCurrent()) return null;
