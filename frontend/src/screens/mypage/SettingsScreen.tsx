@@ -94,7 +94,7 @@ export default function SettingsScreen() {
     </View>
     {/* 로그아웃 요청이 끝날 때까지 배경과 닫기 버튼도 함께 잠급니다. */}
     <BottomSheet visible={confirmLogout} title="로그아웃할까요?" busy={busy} onClose={() => setConfirmLogout(false)}>
-      <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>다시 로그인하면 학습 기록을 이어서 볼 수 있어요.</Text>
+      <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>이 계정으로 로그인한 모든 기기에서 로그아웃되고 알림이 중단돼요. 다시 로그인하면 학습 기록을 이어서 볼 수 있어요.</Text>
       {error.length > 0 ? <Notice tone="error">{error}</Notice> : null}
       <LerenButton title="로그아웃" loading={busy} onPress={() => { void submitLogout(); }} />
       <LerenButton title="취소" variant="secondary" disabled={busy} onPress={() => setConfirmLogout(false)} />

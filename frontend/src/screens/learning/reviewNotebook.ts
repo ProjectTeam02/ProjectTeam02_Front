@@ -1,6 +1,36 @@
 /** 복습 노트는 고른 탭의 문항으로 개념별 수를 세고, 같은 기준으로 하위 목록을 만듭니다. */
 import type { ReviewFilter, ReviewItem } from '../../services/reviewApi.ts';
 import type { ConceptStatistic } from '../../services/statisticsApi.ts';
+import { isLearningId } from '../../services/learningApi.ts';
+
+/** 응시의 문항과 진입한 상세는 다를 수 있습니다. 추천 복습도 출발한 행과 탭으로 복귀합니다. */
+export type NotebookPosition = {
+  filter: ReviewFilter;
+  page: string;
+  conceptId?: string;
+  previousFilter?: ReviewFilter;
+  previousPage?: string;
+  detailId?: string;
+  detailTab?: 'original' | 'reserve';
+};
+
+// 외부에서 들어온 링크도 허용한 탭과 식별자만 사용합니다. 문제 내용은 다시 받은 내 노트에서 찾습니다.
+export function notebookPosition(params: Partial<Record<keyof NotebookPosition, string>>): NotebookPosition {
+  const filter = (value?: string): ReviewFilter => value === 'WRONG' || value === 'BOOKMARK' ? value : 'ALL';
+  const page = (value?: string) => {
+    const number = Number(value);
+    return Number.isSafeInteger(number) && number > 0 ? String(number) : '1';
+  };
+  return {
+    filter: filter(params.filter), page: page(params.page),
+    ...(isLearningId(params.conceptId) && {
+      conceptId: params.conceptId, previousFilter: filter(params.previousFilter), previousPage: page(params.previousPage),
+    }),
+    ...(isLearningId(params.detailId) && {
+      detailId: params.detailId, detailTab: params.detailTab === 'reserve' ? 'reserve' : 'original',
+    }),
+  };
+}
 
 export function notebookView(
   items: ReviewItem[], concepts: ConceptStatistic[], filter: ReviewFilter, conceptId?: string,

@@ -40,6 +40,12 @@ function ResetPasswordForm({ token, fromSettings }: { token: string; fromSetting
   const destination = !session ? '/login' : fromSettings ? '/settings' : '/home';
   const returnLabel = !session ? '로그인으로 돌아가기' : fromSettings ? '설정으로 돌아가기' : '홈으로 돌아가기';
   const finish = () => router.dismissTo(destination);
+  // 발송 안내의 뒤로가기는 주소를 다시 확인할 수 있게 합니다. 하단 복귀 버튼은 원래 화면으로 이동합니다.
+  const editEmail = () => {
+    if (busy) return;
+    setError('');
+    setStep('email');
+  };
 
   const send = async () => {
     if (!validEmail || busy) return;
@@ -59,7 +65,8 @@ function ResetPasswordForm({ token, fromSettings }: { token: string; fromSetting
     finally { setBusy(false); }
   };
 
-  return <Screen title={step === 'email' || step === 'sent' ? '비밀번호 재설정' : step === 'password' ? '새 비밀번호 설정' : '비밀번호 변경 완료'} onBack={finish} back={step !== 'complete'}>
+  return <Screen title={step === 'email' || step === 'sent' ? '비밀번호 재설정' : step === 'password' ? '새 비밀번호 설정' : '비밀번호 변경 완료'}
+    onBack={step === 'sent' ? editEmail : finish} interceptBack={step === 'sent'} back={step !== 'complete'}>
     {step === 'email' && <>
       <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.soft, borderRadius: 12, padding: 14, gap: 12 }}>
         <View style={{ flex: 1, gap: 4 }}>

@@ -11,6 +11,8 @@ import { router, useNavigation, usePathname } from 'expo-router';
 import { COLORS, LAYOUT, TYPOGRAPHY } from '../../constants/theme';
 
 interface ScreenProps {
+  /** 화면 제목과 오른쪽 버튼 사이에 길이가 달라지는 보조 제목을 넣을 수 있습니다. */
+  titleAccessory?: ReactNode;
   interceptBack?: boolean;
   onTabPress?: (path: string, navigate: () => void) => void;
   title: string; children: ReactNode; back?: boolean; tabs?: boolean;
@@ -47,7 +49,7 @@ const bodySpacing: Record<string, ViewStyle> = {
   '/explore': { paddingHorizontal: 12, paddingTop: 0, paddingBottom: 12, gap: 7 },
 };
 
-export default function Screen({ title, children, back = true, tabs = false, footer, scroll = true, right, onBack, interceptBack = false, onTabPress, illustratedStage = false, preview = false, scrollRef, onContentSizeChange }: ScreenProps) {
+export default function Screen({ title, titleAccessory, children, back = true, tabs = false, footer, scroll = true, right, onBack, interceptBack = false, onTabPress, illustratedStage = false, preview = false, scrollRef, onContentSizeChange }: ScreenProps) {
   const allowTabNavigation = useScreenBack(interceptBack, onBack);
   const pathname = usePathname();
   const navigation = useNavigation();
@@ -103,7 +105,8 @@ export default function Screen({ title, children, back = true, tabs = false, foo
                   {illustrated ? <ChevronLeft size={23} color="#131E46" strokeWidth={2.35} /> : <Text style={styles.chevron}>‹</Text>}
                 </Pressable>
               )}
-              <Text style={[styles.title, illustrated && styles.exploreTitle]} accessibilityRole="header">{title}</Text>
+              <Text style={[styles.title, !!titleAccessory && styles.compactTitle, illustrated && styles.exploreTitle]} accessibilityRole="header">{title}</Text>
+              {titleAccessory}
               {right ?? (['/lesson', '/review'].includes(pathname) ? <Image source={book} style={styles.headerIcon} accessible={false} /> : null)}
             </View>}
             {!!title && tabs && !illustrated && <View style={styles.headerRule} />}
@@ -160,6 +163,7 @@ const styles = StyleSheet.create({
   mapBack: { height: undefined, alignSelf: 'stretch' },
   exploreBack: { width: 44, minHeight: 44, alignItems: 'center' },
   title: { ...TYPOGRAPHY.heading, color: COLORS.ink, flex: 1 },
+  compactTitle: { flex: 0, flexBasis: 'auto', flexShrink: 0 },
   exploreTitle: { color: '#131E46', fontSize: 16, lineHeight: 20 },
   //content: { paddingHorizontal: LAYOUT.screenPadding, paddingTop: 4, paddingBottom: LAYOUT.screenPadding, gap: LAYOUT.gap },
   content: {
