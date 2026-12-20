@@ -11,6 +11,7 @@ import {
 import { AppState } from 'react-native';
 import type { DevicePushToken } from 'expo-notifications';
 import { useAuth } from './AuthContext';
+import { usePushTest } from '../hooks/usePushTest';
 import {
   activatePushSession,
   cancelPendingPushPermission,
@@ -26,6 +27,9 @@ type PushContextValue = {
   unavailableReason: string | null;
   busy: boolean;
   permissionGranted: boolean | null;
+  appGranted: boolean | null;
+  channelEnabled: boolean | null;
+  test: ReturnType<typeof usePushTest>;
   canAskAgain: boolean;
   registered: boolean;
   error: string;
@@ -56,6 +60,12 @@ export function PushNotificationProvider({
   const revision = useRef(0);
   const pendingCount = useRef(0);
 
+  // 서버가 만료된 등록을 거절하면 새 토큰을 연결하기 전까지 발송 버튼을 숨깁니다.
+  const test = usePushTest(accessToken, session?.user.userId, supported && registered && !busy && !error, () => {
+    setRegistered(false);
+    setError('기기 등록이 만료됐어요. 다시 연결해 주세요.');
+  });
+
   const sync = useCallback(
     async (
       ask = false,
@@ -71,6 +81,7 @@ export function PushNotificationProvider({
       setBusy(true);
       setError('');
       setRegistered(false);
+      setPermission(null);
 
       const isLatest = () =>
         mounted.current && revision.current === id;
@@ -194,6 +205,9 @@ export function PushNotificationProvider({
         unavailableReason,
         busy,
         permissionGranted: permission?.granted ?? null,
+        appGranted: permission?.appGranted ?? null,
+        channelEnabled: permission?.channelEnabled ?? null,
+        test,
         canAskAgain: permission?.canAskAgain ?? false,
         registered,
         error,

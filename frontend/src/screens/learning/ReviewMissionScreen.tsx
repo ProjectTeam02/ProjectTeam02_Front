@@ -28,9 +28,9 @@ import useReserveProgress from './useReserveProgress';
 import { continueReserve, hasNextReserve, reservePosition, reviewTotals, type Continuation, type ReviewTotals } from './reserveSession';
 
 // 응시 ID와 원문 ID는 별개다. 목록에 돌아올 때는 북마크로 바뀌지 않는 복습 항목 ID를 우선한다.
-type ReviewSource = { originalId?: string; itemId?: string; stageId?: string };
+type ReviewSource = { originalId?: string; itemId?: string; stageId?: string; onBack: () => void };
 
-/** 복습 응시와 결과를 한 경로에서 교체합니다. 뒤로가기나 복습 탭은 이전 응시를 쌓지 않고 목록을 엽니다. */
+/** 하단 복습 탭은 목록으로, 상단·기기 뒤로가기는 응시를 시작한 화면으로 돌아갑니다. */
 const returnToNotebook = () => router.replace('/review');
 export const missionNavigation = {
   interceptBack: true,
@@ -42,7 +42,9 @@ export const missionNavigation = {
 };
 
 /** 문제·채점·결과가 바뀔 때만 처음으로 이동합니다. 북마크와 개념 펼치기는 읽던 위치를 유지합니다. */
-function ReviewStep({ title, step, children, footer }: { title: string; step: string; children: ReactNode; footer?: ReactNode }) {
+function ReviewStep({ title, step, children, footer, onBack }: {
+  title: string; step: string; children: ReactNode; footer?: ReactNode; onBack: () => void;
+}) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const reduced = useReducedMotion();
   const [entrance] = useState(() => new Animated.Value(1));
@@ -59,7 +61,7 @@ function ReviewStep({ title, step, children, footer }: { title: string; step: st
     animation.start();
     return () => animation.stop();
   }, [step, reduced, entrance]);
-  return <Screen title={title} back tabs scrollRef={scroll} footer={footer} {...missionNavigation}>
+  return <Screen title={title} back tabs scrollRef={scroll} footer={footer} {...missionNavigation} onBack={onBack}>
     <Animated.View style={{ gap: LAYOUT.gap, opacity: entrance.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] }),
       transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }] }}>
       {children}
@@ -93,7 +95,7 @@ function ReviewRound({ attemptId, carried, advance, ...source }: ReviewSource & 
       advance={advance} previous={previous}
       pending={pending} setPending={setPending} {...source} />;
   }
-  return <Screen title="복습 문제" back tabs {...missionNavigation}>
+  return <Screen title="복습 문제" back tabs {...missionNavigation} onBack={source.onBack}>
     {resource.data?.status === 'ABANDONED'
       ? <Notice>종료된 복습 응시예요. 복습 노트에서 다시 시작해 주세요.</Notice>
       : <ApiStatus resource={resource} label="복습 응시" />}
@@ -101,7 +103,7 @@ function ReviewRound({ attemptId, carried, advance, ...source }: ReviewSource & 
   </Screen>;
 }
 
-function Mission({ initial, reload, pending, setPending, originalId, itemId, stageId, previous, advance }: ReviewSource & {
+function Mission({ initial, reload, pending, setPending, originalId, itemId, stageId, previous, advance, onBack }: ReviewSource & {
   initial: ReviewAttempt; reload: () => void;
   previous?: ReviewTotals; advance: (next: Continuation) => void;
   pending: PendingReviewAnswer | null; setPending: (value: PendingReviewAnswer | null) => void;
@@ -231,14 +233,14 @@ function Mission({ initial, reload, pending, setPending, originalId, itemId, sta
 
   // 서버에서 인증 만료를 알렸다면 답안 재전송보다 세션 복구를 먼저 안내합니다.
   if (action.httpStatus === 401 || startNext.httpStatus === 401 || currentLoad?.expired || concept.httpStatus === 401) {
-    return <Screen title="복습 문제" tabs {...missionNavigation}>
+    return <Screen title="복습 문제" tabs {...missionNavigation} onBack={onBack}>
       <Notice tone="error">복습을 계속하려면 다시 로그인해 주세요.</Notice>
       <Reauthenticate />
     </Screen>;
   }
 
   // 마지막 문제의 해설을 읽고 '복습 결과 확인'을 눌러야 결과 화면으로 넘어갑니다.
-  if (!feedback && attempt.status === 'COMPLETED') return <ReviewStep title="복습 결과" step="result" footer={showSaved &&
+  if (!feedback && attempt.status === 'COMPLETED') return <ReviewStep title="복습 결과" step="result" onBack={onBack} footer={showSaved &&
     <View pointerEvents="none" style={s.toast}>
       <CheckCircle2 color="#8FE6C2" size={20} />
       <Text accessibilityLiveRegion="polite" style={s.toastText}>복습 결과를 저장했어요</Text>
@@ -267,7 +269,7 @@ function Mission({ initial, reload, pending, setPending, originalId, itemId, sta
     : hasNextReserve(attempt, reserve.data)
       ? <LerenButton title="다음 유사 문항 풀기" loading={startNext.busy} onPress={() => void openNextReserve()} />
       : <LerenButton title={attempt.status === 'COMPLETED' ? '복습 결과 확인' : '다음 복습 문제'} onPress={next} />);
-  return <ReviewStep title={isReserve ? '유사 문항' : concept.data?.title ? `${conceptTitle} 복습` : '복습 문제'} footer={footer}
+  return <ReviewStep title={isReserve ? '유사 문항' : concept.data?.title ? `${conceptTitle} 복습` : '복습 문제'} footer={footer} onBack={onBack}
     step={feedback ? `feedback:${feedback.submissionId}` : `question:${answer?.submissionId}`}>
     {answer && (isReserve ? !!position : !feedback) && <View style={s.progressBox}>
       <View style={s.progressRow}>

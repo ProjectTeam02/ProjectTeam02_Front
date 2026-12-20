@@ -1,7 +1,7 @@
-/** 계정의 일정 안내와 학습 시작 알림을 각각 설정하고, 기기 수신 상태를 따로 표시합니다. */
+/** 계정에 저장하는 세 종류의 알림과 이 기기에서의 수신 테스트를 독립적으로 제공합니다. */
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { Linking, Platform, StyleSheet, Switch, Text, View } from 'react-native';
+import { StyleSheet, Switch, Text, View } from 'react-native';
 import Pressable from '../../components/common/MotionPressable';
 import Screen from '../../components/ui/Screen';
 import Reauthenticate from '../../components/ui/Reauthenticate';
@@ -9,6 +9,7 @@ import { Notice } from '../../components/ui/Primitives';
 import LerenButton from '../../components/common/LerenButton';
 import LerenIcon from '../../components/common/LerenIcon';
 import ReminderTimePicker, { displayReminderTime } from './ReminderTimePicker';
+import NotificationDeviceCard from './NotificationDeviceCard';
 import { COLORS, TYPOGRAPHY } from '../../constants/theme';
 import { useBackend, useBackendAction } from '../../hooks/useBackend';
 import { useFormExit } from '../../hooks/useFormExit';
@@ -64,17 +65,21 @@ export default function NotificationSettingsScreen() {
   const expired = action.httpStatus === 401 || settings.httpStatus === 401;
   const saveError = submitted ? action.error : '';
   const initialized = original !== null;
-  const enabled = editedEnabled ?? original?.reminderEnabled ?? false;
+  // 이전 API로 스위치만 켠 계정은 시각이 없어 발송되지 않습니다. 직접 켜기 전에는 기본 시각을 적용하지 않습니다.
+  const activeStart = original?.reminderEnabled === true && original.reminderTime !== null;
+  const enabled = editedEnabled ?? activeStart;
+  const missingStartTime = !enabled && original?.reminderEnabled === true && original.reminderTime === null;
   const scheduleSupported = original?.scheduleReminderEnabled !== undefined;
   const scheduleEnabled = scheduleSupported && (editedSchedule ?? original?.scheduleReminderEnabled ?? false);
   const reviewSupported = original?.reviewReadyEnabled !== undefined;
   const reviewEnabled = reviewSupported && (editedReview ?? original?.reviewReadyEnabled ?? false);
   const anyEnabled = enabled || scheduleEnabled || reviewEnabled;
   const time = editedTime ?? original?.reminderTime ?? DEFAULT_START_TIME;
-  const changed = !!original && (enabled !== original.reminderEnabled
+  const timeLabel = missingStartTime ? '시간 미설정' : displayReminderTime(time);
+  const changed = !!original && (enabled !== activeStart
     || (scheduleSupported && scheduleEnabled !== original.scheduleReminderEnabled)
     || (reviewSupported && reviewEnabled !== original.reviewReadyEnabled)
-    || (enabled && time !== (original.reminderTime ?? DEFAULT_START_TIME)));
+    || (enabled && time !== original.reminderTime));
   const verified = saved && original && saved.reminderEnabled === original.reminderEnabled
     && saved.scheduleReminderEnabled === original.scheduleReminderEnabled
     && saved.reviewReadyEnabled === original.reviewReadyEnabled
@@ -84,25 +89,13 @@ export default function NotificationSettingsScreen() {
   // 실제 일정·완료 여부는 서버가 발송 시점에 판단합니다. 화면은 선택한 시각의 합산 기준만 안내합니다.
   const combined = Math.abs(time - SCHEDULE_TIME) <= 120;
 
-  const handlePermission = async () => {
-    if (!push.supported || push.busy) return;
-    setSettingsError('');
-    // 이미 허용되었거나 시스템이 재요청을 허용하지 않으면 OS 설정으로 이동합니다.
-    if (push.permissionGranted === true || (push.permissionGranted === false && !push.canAskAgain)) {
-      try { await Linking.openSettings(); }
-      catch { setSettingsError('기기 설정을 열지 못했어요. 시스템 설정에서 직접 확인해 주세요.'); }
-      return;
-    }
-    await push.requestPermission();
-  };
-
   const save = async () => {
     if (!changed || action.busy || expired) return false;
     setSubmitted(true);
     setSettingsError('');
-    // 구형 서버는 알 수 없는 필드를 거절합니다. 시작 알림을 끌 때는 기존 시각도 지우지 않습니다.
+    // 구형 서버는 알 수 없는 필드를 거절합니다. 시각 미설정 상태에서 다른 알림만 저장할 때는 시작 알림을 건드리지 않습니다.
     const body = {
-      reminderEnabled: enabled,
+      ...(!missingStartTime ? { reminderEnabled: enabled } : {}),
       ...(enabled ? { reminderTime: toServerTime(time) } : {}),
       ...(scheduleSupported ? { scheduleReminderEnabled: scheduleEnabled } : {}),
       ...(reviewSupported ? { reviewReadyEnabled: reviewEnabled } : {}),
@@ -110,7 +103,10 @@ export default function NotificationSettingsScreen() {
     };
     const result = await action.run(PATH, settingDecoder, 'PATCH', body);
     if (!result) return false;
-    const confirmed = result.reminderEnabled === enabled && (!enabled || result.reminderTime === time)
+    const startConfirmed = missingStartTime
+      ? result.reminderTime === null
+      : result.reminderEnabled === enabled && (!enabled || result.reminderTime === time);
+    const confirmed = startConfirmed
       && (!scheduleSupported || result.scheduleReminderEnabled === scheduleEnabled)
       && (!reviewSupported || result.reviewReadyEnabled === reviewEnabled);
     if (!confirmed) {
@@ -136,12 +132,6 @@ export default function NotificationSettingsScreen() {
     onLeave: () => router.canGoBack() ? router.back() : router.replace('/mypage'),
     onDiscard: discard,
   });
-
-  const permissionLabel = !push.supported ? push.unavailableReason
-    : push.busy ? '알림 상태 확인 중'
-    : push.permissionGranted === true ? '알림 허용됨 · 기기 설정 열기'
-    : push.permissionGranted === false ? push.canAskAgain ? '알림 권한 허용하기' : '기기 설정에서 허용하기'
-    : '알림 권한 확인하기';
 
   // 본문을 스크롤하지 않아도 변경 여부와 저장 버튼을 하단 탭 위에서 찾을 수 있습니다.
   const footer = initialized && settings.httpStatus !== 401 && (expired ? <Reauthenticate /> : <>
@@ -174,7 +164,7 @@ export default function NotificationSettingsScreen() {
             trackColor={SWITCH_TRACK} hitSlop={8} onValueChange={value => { setSchedule(value); editing(); }} />
         </View>
         <Text style={styles.help}>{scheduleSupported
-          ? '한국 시간 오전 9시에 오늘 남은 학습 일정을 알려 드려요.'
+          ? '오전 9시(한국 시간)에 오늘 남은 일정을 알려 드려요.'
           : '현재 서버에서는 일정 안내를 지원하지 않아요.'}</Text>
       </View>
       <View style={[styles.section, styles.startSection]}>
@@ -184,11 +174,13 @@ export default function NotificationSettingsScreen() {
           <Switch accessibilityLabel="학습 시작 알림" value={enabled} disabled={action.busy}
             trackColor={SWITCH_TRACK} hitSlop={8} onValueChange={value => { setEnabled(value); editing(); }} />
         </View>
-        <Text style={styles.help}>일정이 없는 날에도 정한 시간에 알려 드려요.</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="학습 시작 시간" accessibilityValue={{ text: displayReminderTime(time) }}
+        <Text style={styles.help}>{missingStartTime
+          ? '시작 알림을 켜고 시간을 저장해 주세요.'
+          : '정한 시간에 하루 한 번 학습 시작을 알려 드려요.'}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="학습 시작 시간" accessibilityValue={{ text: timeLabel }}
           disabled={!enabled || action.busy} onPress={() => setPickerOpen(true)} style={[styles.time, !enabled && styles.disabled]}>
           <LerenIcon name="Clock" size={18} color={enabled ? COLORS.primary : COLORS.muted} />
-          <Text style={[styles.title, { color: enabled ? COLORS.primary : COLORS.muted }]}>{displayReminderTime(time)}</Text>
+          <Text style={[styles.title, { color: enabled ? COLORS.primary : COLORS.muted }]}>{timeLabel}</Text>
           <Text style={styles.help}>한국 시간</Text>
           {enabled && <LerenIcon name="Pencil" size={16} />}
         </Pressable>
@@ -198,7 +190,6 @@ export default function NotificationSettingsScreen() {
       {enabled && scheduleEnabled && <Notice>{combined
         ? `두 알림의 간격이 2시간 이내라 일정이 있는 날에는 ${displayReminderTime(time)}에 한 번만 알려 드려요.`
         : '일정이 있는 날에는 오전 9시와 학습 시작 시간에 각각 알려 드려요.'}</Notice>}
-      {scheduleSupported && (enabled || scheduleEnabled) && <Text style={styles.help}>오늘 일정을 모두 마치면 오늘의 일정 안내와 학습 시작 알림은 보내지 않아요.</Text>}
       {reviewSupported && <View style={[styles.section, styles.startSection]}>
         <View style={styles.row}>
           <LerenIcon name="BookOpen" size={20} />
@@ -208,47 +199,27 @@ export default function NotificationSettingsScreen() {
         </View>
         <Text style={styles.help}>요청한 유사 문항이 검수를 통과하면 알려 드려요.</Text>
       </View>}
-      {push.supported && !push.busy && push.permissionGranted === false && <View style={{ backgroundColor: '#FFF4E3', borderRadius: 12, padding: 14, gap: 5 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-          <LerenIcon name="BellOff" size={18} color="#94621D" />
-          <Text style={{ ...TYPOGRAPHY.label, color: '#94621D', flexShrink: 1 }}>이 기기의 알림이 꺼져 있어요</Text>
-        </View>
-        <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>{push.canAskAgain
-          ? '아래에서 알림 권한을 허용해 주세요.'
-          : Platform.OS === 'android'
-            ? '기기 설정에서 LEREN 앱 알림과 ‘학습 알림’ 채널을 모두 켜 주세요.'
-            : '기기 설정에서 LEREN 알림을 허용해 주세요.'}</Text>
-      </View>}
-      <Pressable accessibilityRole="button" disabled={!push.supported || push.busy || action.busy} onPress={() => { void handlePermission(); }}
-        style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 12, gap: 10 }}>
-        <View style={{ width: 30, height: 30, borderRadius: 9, backgroundColor: COLORS.soft, alignItems: 'center', justifyContent: 'center' }}>
-          <LerenIcon name="Settings" size={18} />
-        </View>
-        <View style={{ flex: 1, gap: 3 }}>
-          <Text style={{ ...TYPOGRAPHY.label, color: COLORS.ink }}>알림 권한</Text>
-          <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>{permissionLabel}</Text>
-        </View>
-      </Pressable>
-      {!push.supported && <Notice>이 기기에서도 계정의 알림 설정을 저장할 수 있어요.</Notice>}
-      {push.supported && push.busy && <Notice>기기 알림 연결을 확인하고 있어요.</Notice>}
-      {push.supported && !push.busy && push.permissionGranted && push.registered && !push.error && <Notice tone="success">이 기기의 알림 권한과 푸시 등록을 확인했어요.</Notice>}
-      {push.supported && !push.busy && push.permissionGranted === true && !push.registered && !push.error && <Notice>알림 권한은 허용됐지만 서버 기기 등록은 아직 완료되지 않았어요.</Notice>}
-      {!!push.error && <>
-        <Notice tone="error">{push.error}</Notice>
-        <LerenButton title="기기 연결 다시 시도" variant="secondary" disabled={push.busy} onPress={() => { void push.refresh(); }} />
-      </>}
-      <Text style={{ ...TYPOGRAPHY.small, color: COLORS.muted }}>알림을 끄더라도 학습 달력의 일정은 확인할 수 있어요.</Text>
+      <NotificationDeviceCard disabled={action.busy || expired} />
+      {/* 테스트와 정시 발송의 조건이 다름을 안내하되, 긴 설명이 권한 버튼을 밀어내지 않게 합니다. */}
+      {enabled || scheduleEnabled ? <View style={styles.rules}>
+        <Text style={styles.ruleTitle}>예약 알림이 오지 않는 경우</Text>
+        <Text style={styles.help}>오늘 일정을 다 마치면 예약 알림은 더 이상 오지 않아요.</Text>
+        {enabled && <Text style={styles.help}>일정이 없는 날은 학습이나 복습을 마치면 시작 알림을 보내지 않아요.</Text>}
+        {scheduleSupported && <Text style={styles.help}>일정 안내와 시작 알림은 한 번 받으면 2시간 동안 다시 오지 않아요. 테스트 알림은 이 제한에 포함되지 않아요.</Text>}
+      </View> : <Text style={styles.help}>알림을 꺼도 학습 달력에서 일정을 확인할 수 있어요.</Text>}
     </>}
   </Screen>;
 }
 
 const styles = StyleSheet.create({
   pending: { ...TYPOGRAPHY.small, color: COLORS.primary, textAlign: 'center' },
-  section: { gap: 6 },
-  startSection: { borderTopWidth: 1, borderColor: COLORS.line, paddingTop: 8 },
+  section: { gap: 3 },
+  startSection: { borderTopWidth: 1, borderColor: COLORS.line, paddingTop: 5 },
+  rules: { gap: 6, paddingTop: 4 },
+  ruleTitle: { ...TYPOGRAPHY.label, color: COLORS.ink, fontSize: 14, lineHeight: 21 },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 10 },
   title: { ...TYPOGRAPHY.label, flex: 1, color: COLORS.ink },
   help: { ...TYPOGRAPHY.small, color: COLORS.muted, flexShrink: 1 },
-  time: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 12, backgroundColor: COLORS.soft },
+  time: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12, backgroundColor: COLORS.soft },
   disabled: { backgroundColor: '#F4F6FA' },
 });

@@ -33,7 +33,7 @@ test('로그인 이후에는 시작·로그인·가입·인증 콜백 경로가 
   assert.match(layout, /<Stack\.Protected guard=\{!!session\}>\s*\{\['home'/);
 });
 
-test('재설정 취소 버튼과 헤더는 회원 상태와 진입 화면에 맞춰 같은 곳으로 돌아간다', () => {
+test('재설정 메일 안내는 이메일 입력으로 한 단계 돌아가고 복귀 버튼은 시작한 화면으로 이동한다', async () => {
   const source = readFileSync(new URL('../src/screens/auth/ResetPasswordScreen.tsx', import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -46,22 +46,47 @@ test('재설정 취소 버튼과 헤더는 회원 상태와 진입 화면에 맞
   ]) {
     const actions = [];
     const controls = [];
+    const state = [];
+    let index = 0;
     const jsx = (type, props) => { controls.push(props); return { type, props }; };
     const modules = {
-      react: { useState: value => [value, () => {}] },
+      react: { useState: value => {
+        const key = index++;
+        if (!(key in state)) state[key] = value;
+        return [state[key], next => { state[key] = next; }];
+      } },
       'react/jsx-runtime': { jsx, jsxs: jsx },
       'expo-router': { useLocalSearchParams: () => ({ from }), router: { dismissTo: path => actions.push(path) } },
       '../../constants/theme': { COLORS: {}, TYPOGRAPHY: {} },
       '../../context/AuthContext': { useAuth: () => ({ session }) },
+      '../../services/passwordResetApi': { requestPasswordReset: async () => {} },
       './authValidation': authValidation,
     };
     const context = { exports: {}, require: id => modules[id] ?? {} };
     vm.runInNewContext(outputText, context);
     const form = context.exports.default();
     // JSX 뷰는 실제 컴포넌트 대신 속성만 수집해 폼 버튼과 헤더를 함께 실행합니다.
-    form.type(form.props).props.onBack();
+    function render() {
+      index = controls.length = 0;
+      return form.type(form.props).props;
+    }
+    render();
+    controls.find(item => item.label === '이메일').onChangeText('test@example.org');
+    render();
+    controls.find(item => item.title === '재설정 안내 받기').onPress();
+    await new Promise(resolve => setImmediate(resolve));
+    const sent = render();
+    assert.equal(sent.interceptBack, true);
+    const exit = controls.find(item => item.title === label);
+    sent.onBack();
+    assert.deepEqual(actions, []);
+    const email = render();
+    assert.equal(email.interceptBack, false);
+    assert.equal(controls.find(item => item.label === '이메일').value, 'test@example.org');
+    email.onBack();
     controls.find(item => item.title === label).onPress();
-    assert.deepEqual(actions, [destination, destination]);
+    exit.onPress();
+    assert.deepEqual(actions, [destination, destination, destination]);
   }
 });
 

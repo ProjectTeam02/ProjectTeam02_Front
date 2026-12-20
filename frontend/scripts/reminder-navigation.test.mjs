@@ -28,10 +28,25 @@ function fixture(initial = null) {
   const reminders = createReminderNavigation();
   return {
     source, reminders,
-    subscribe: session => reminders.subscribe(source, path => reminders.queue(path, session)),
+    subscribe: (session, onTest = () => {}) => reminders.subscribe(source, path => reminders.queue(path, session), onTest),
     tap: event => { last = event; listener?.(event); },
   };
 }
+
+test('테스트 알림은 유효한 식별자를 한 번만 대조하고 확인 전에는 화면을 열지 않는다', () => {
+  const testId = '46564bc5-19ff-47fd-8525-779a57ad4277';
+  const event = response('push-test', 'TEST_PUSH', { testId, path: '/profile' });
+  const { reminders, subscribe, source, tap } = fixture(event);
+  const seen = [];
+  subscribe(member, id => seen.push(id));
+  assert.equal(source.getLastNotificationResponse(), null);
+  tap(event);
+  tap(response('invalid', 'TEST_PUSH', { testId: '../home' }));
+  assert.deepEqual(seen, [testId]);
+  assert.equal(reminders.take(member), null);
+  reminders.queue('/notifications', member);
+  assert.equal(reminders.take(member), '/notifications');
+});
 
 test('새 문제 준비 알림은 원문 UUID만 전달하고 중복 클릭과 임의 경로는 무시한다', () => {
   const { reminders, subscribe, tap } = fixture();

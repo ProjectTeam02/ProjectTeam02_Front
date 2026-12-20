@@ -1,7 +1,6 @@
 /** 복습 항목 상세. 원문과 유사 문항은 같은 오답 ID를 쓰고, 목록 복귀에는 버전에 독립적인 행 ID를 쓴다. */
 import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
-import { router } from 'expo-router';
 import Screen from '../../components/ui/Screen';
 import { ApiStatus } from '../../components/ui/ApiStatus';
 import Reauthenticate from '../../components/ui/Reauthenticate';
@@ -24,12 +23,13 @@ type Props = {
   startOnReserve: boolean;
   onBack: () => void;
   onSaved: (bookmarked: boolean) => void;
+  onStarted: (attemptId: string, tab: Tab) => void;
   onStartRecommended: () => void;
   busy: boolean;
   error: string;
 };
 
-export default function ReviewItemScreen({ item, conceptTitle, startOnReserve, onBack, onSaved, onStartRecommended, busy, error }: Props) {
+export default function ReviewItemScreen({ item, conceptTitle, startOnReserve, onBack, onSaved, onStarted, onStartRecommended, busy, error }: Props) {
   const originalId = item.originalQuestionId;
   const [tab, setTab] = useState<Tab>(startOnReserve && originalId ? 'reserve' : 'original');
   const [expanded, setExpanded] = useState(false);
@@ -47,14 +47,9 @@ export default function ReviewItemScreen({ item, conceptTitle, startOnReserve, o
     const path = tab === 'reserve' ? REVIEW.reserveStart(originalId) : REVIEW.originalStart(originalId);
     const attempt = await start.run(path, reviewAttempt, 'POST');
     if (!focused.current) return;
-    if (attempt) {
-      // 상세·응시는 같은 복습 탭의 하위 상태입니다. 결과에서 목록을 열 때 이전 상세가 남지 않게 합니다.
-      router.replace({ pathname: '/review', params: {
-        attemptId: attempt.attemptId, reserveFor: originalId,
-        ...(item.reviewItemId && { itemId: item.reviewItemId }),
-        ...(item.sourceStageId && { stageId: item.sourceStageId }),
-      } });
-    } else if (tab === 'reserve') reload();
+    // 응시를 시작한 탭을 목록에 넘겨 뒤로가기에서도 같은 위치를 엽니다.
+    if (attempt) onStarted(attempt.attemptId, tab);
+    else if (tab === 'reserve') reload();
   };
 
   const onTabPress = (path: string, navigate: () => void) => path === '/review' ? onBack() : navigate();

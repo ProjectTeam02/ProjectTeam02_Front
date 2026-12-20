@@ -65,6 +65,12 @@ export function createTutorDrafts() {
   }
   return {
     requests, select, save,
+    // 다른 탭에서 돌아올 때에도 목록의 현재 페이지 밖에 있는 초안에 새 제목을 표시합니다.
+    rename(room: TutorConversation) {
+      for (const [entry, previous] of active) {
+        if (previous.conversationId === room.conversationId) active.set(entry, room);
+      }
+    },
     read(entry: string, room: TutorConversation | null) { return drafts.get(key(entry, room)); },
     resume(entry: string) {
       const room = active.get(entry);

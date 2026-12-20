@@ -36,7 +36,7 @@ function fixture() {
   const modules = {
     'react-native': { Platform: { OS: 'android' } },
     'expo-constants': { __esModule: true, default: constants, ExecutionEnvironment: { StoreClient: 'storeClient' } },
-    'expo-device': { isDevice: true }, 'expo-crypto': {}, 'expo-secure-store': { getItemAsync: async () => 'test-install' },
+    'expo-device': { isDevice: true }, 'expo-crypto': {}, 'expo-secure-store': { __esModule: true, getItemAsync: async () => 'test-install' },
     'expo-notifications': notifications, './backend': backend,
   };
   const context = { exports: {}, require: name => { assert.ok(name in modules, name); return modules[name]; }, setTimeout, clearTimeout };
@@ -60,7 +60,7 @@ test('첫 로그인은 권한을 묻지 않고, 사용자가 요청해 거부한
   assert.equal((await api.syncPushDevice('A')).registered, false);
   assert.equal(notifications.requestPermissionsAsync.mock.callCount(), 0);
   const denied = await api.syncPushDevice('A', true);
-  assert.deepEqual({ ...denied }, { granted: false, canAskAgain: true, registered: false });
+  assert.deepEqual({ ...denied }, { appGranted: false, channelEnabled: true, granted: false, canAskAgain: true, registered: false });
   assert.equal(token.mock.callCount(), 0);
   notifications.requestPermissionsAsync.mock.mockImplementation(async () => ({ granted: true, canAskAgain: true }));
   assert.equal((await api.syncPushDevice('A', true)).registered, true);
@@ -151,7 +151,7 @@ test('OS에서 재요청을 막았으면 권한 팝업과 토큰 발급 없이 �
   notifications.requestPermissionsAsync = t.mock.fn();
   const token = t.mock.method(notifications, 'getExpoPushTokenAsync');
   const denied = await api.syncPushDevice('A', true);
-  assert.deepEqual({ ...denied }, { granted: false, canAskAgain: false, registered: false });
+  assert.deepEqual({ ...denied }, { appGranted: false, channelEnabled: true, granted: false, canAskAgain: false, registered: false });
   assert.equal(notifications.requestPermissionsAsync.mock.callCount(), 0);
   assert.equal(token.mock.callCount(), 0);
   assert.deepEqual(writes, [{ notificationPermission: false, pushToken: null }]);
@@ -168,9 +168,9 @@ test('앱 권한이 있어도 학습 알림 채널 차단 시 토큰을 지우�
   assert.equal((await api.syncPushDevice('A')).registered, true);
   importance = notifications.AndroidImportance.NONE;
   const blocked = await api.syncPushDevice('A', true, permission => {
-    assert.deepEqual({ ...permission }, { granted: false, canAskAgain: false });
+    assert.deepEqual({ ...permission }, { appGranted: true, channelEnabled: false, granted: false, canAskAgain: false });
   });
-  assert.deepEqual({ ...blocked }, { granted: false, canAskAgain: false, registered: false });
+  assert.deepEqual({ ...blocked }, { appGranted: true, channelEnabled: false, granted: false, canAskAgain: false, registered: false });
   assert.equal(token.mock.callCount(), 1);
   importance = notifications.AndroidImportance.HIGH;
   assert.equal((await api.syncPushDevice('A')).registered, true);
@@ -188,6 +188,62 @@ test('Android가 채널을 지원하지 않아 null을 반환하면 앱 권한�
   assert.equal((await api.syncPushDevice('A')).registered, true);
 });
 
+test('차단 사유에 맞춰 Android 앱 또는 기본 채널을 열고 지원하지 않는 환경에서 앱 설정으로 복귀한다', async t => {
+  const { api, constants, modules } = androidSession();
+  constants.expoConfig.android = { package: 'com.example.test' };
+  const rn = modules['react-native'];
+  rn.Platform.Version = 36;
+  rn.Linking = { sendIntent: t.mock.fn(), openSettings: t.mock.fn() };
+  await api.openNotificationSettings();
+  await api.openNotificationSettings(true);
+  const [app, channel] = rn.Linking.sendIntent.mock.calls;
+  assert.equal(app.arguments[0], 'android.settings.APP_NOTIFICATION_SETTINGS');
+  assert.equal(channel.arguments[0], 'android.settings.CHANNEL_NOTIFICATION_SETTINGS');
+  assert.deepEqual(Array.from(channel.arguments[1], item => ({ ...item })), [
+    { key: 'android.provider.extra.APP_PACKAGE', value: 'com.example.test' },
+    { key: 'android.provider.extra.CHANNEL_ID', value: 'default' },
+  ]);
+  rn.Linking.sendIntent.mock.mockImplementation(() => { throw new Error('지원 안 함'); });
+  await api.openNotificationSettings();
+  rn.Platform.OS = 'ios';
+  await api.openNotificationSettings();
+  assert.equal(rn.Linking.openSettings.mock.callCount(), 2);
+});
+
+test('현재 설치의 UUID와 테스트 ID만 보내며, 재시작 뒤 최근 같은 계정의 알림만 확인한다', async () => {
+  const { api, backend, modules } = androidSession();
+  const testId = '46564bc5-19ff-47fd-8525-779a57ad4277';
+  const store = new Map([['leren-device-uuid', 'test-install']]);
+  Object.assign(modules['expo-secure-store'], { getItemAsync: async key => store.get(key), setItemAsync: async (key, value) => store.set(key, value) });
+  backend.backendRequest = async (token, path, decode, options) => {
+    assert.equal(token, 'A');
+    assert.equal(path, '/api/v1/users/me/devices/test-push');
+    assert.equal(options.method, 'POST');
+    assert.deepEqual({ ...options.body }, { deviceUuid: 'test-install', testId });
+    return decode({ accepted: true, testId });
+  };
+  await api.requestTestPush('A', 'first', testId);
+  const next = androidSession();
+  Object.assign(next.modules['expo-secure-store'], modules['expo-secure-store']);
+  assert.equal(await next.api.isRecentPushTest('first', testId), true);
+  assert.equal(await next.api.isRecentPushTest('other', testId), false);
+  assert.equal(await next.api.isRecentPushTest('first', 'stale'), false);
+  store.set('leren-last-push-test', JSON.stringify({ userId: 'first', testId, sentAt: Date.now() - 600001 }));
+  assert.equal(await next.api.isRecentPushTest('first', testId), false);
+  backend.backendRequest = async (_key, _path, decode) => decode({ accepted: true, testId: 'old' });
+  await assert.rejects(api.requestTestPush('A', 'first', testId), { code: 'INVALID_RESPONSE' });
+  backend.backendRequest = async (_key, _path, decode) => decode({ accepted: false, testId });
+  await assert.rejects(api.requestTestPush('A', 'first', testId), { code: 'INVALID_RESPONSE' });
+});
+
+test('테스트 준비 중 세션이 바뀌면 발송하지 않는다', async t => {
+  const { api, backend, modules } = androidSession();
+  backend.backendRequest = t.mock.fn();
+  modules['expo-secure-store'].setItemAsync = async () => api.activatePushSession('B');
+  await assert.rejects(api.requestTestPush('A', 'first', 'test-id'), /기기 연결/);
+  assert.equal(backend.backendRequest.mock.callCount(), 0);
+});
+
 test('Android 에뮬레이터는 토큰 발급 시에만 등록하고 iOS 시뮬레이터는 건너뛴다', async () => {
   const { api, modules, notifications, writes } = androidSession();
   modules['expo-device'].isDevice = false;
@@ -198,6 +254,26 @@ test('Android 에뮬레이터는 토큰 발급 시에만 등록하고 iOS 시뮬
   modules['react-native'].Platform.OS = 'ios';
   assert.equal(await api.syncPushDevice('A'), null);
   assert.equal(writes.length, 1);
+});
+
+test('Google 기기 인증 실패와 Expo 연결 오류를 나누고 원본 오류나 토큰은 화면에 노출하지 않는다', async () => {
+  const { api, modules, notifications, writes } = androidSession();
+  for (const [real, code, detail, expected] of [
+    [false, 'E_REGISTRATION_FAILED', 'AUTHENTICATION_FAILED', /에뮬레이터의 Google 푸시 인증/],
+    [true, 'E_REGISTRATION_FAILED', 'FIS_AUTH_ERROR', /Google 푸시 인증/],
+    [true, 'E_REGISTRATION_FAILED', 'INVALID_SENDER', /Firebase 설정/],
+    [true, 'ERR_NOTIFICATIONS_SERVER_ERROR', '', /등록 서비스에서/],
+    [false, 'ERR_NOTIFICATIONS_NETWORK_ERROR', '', /인터넷 연결/],
+  ]) {
+    modules['expo-device'].isDevice = real;
+    notifications.getExpoPushTokenAsync = async () => { throw Object.assign(new Error(detail + ' private-value'), { code }); };
+    await assert.rejects(api.syncPushDevice('A'), error => {
+      assert.match(error.message, expected);
+      assert.doesNotMatch(error.message, /private-value/);
+      return true;
+    });
+  }
+  assert.equal(writes.length, 0);
 });
 
 test('설정 없는 Android·Expo Go·웹은 등록하지 않고 설정된 Android 앱은 PUT을 보낸다', async () => {
