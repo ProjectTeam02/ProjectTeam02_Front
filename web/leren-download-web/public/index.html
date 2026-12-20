@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leren – 경제 공부, 모험처럼 가볍게</title>
+  <meta name="description" content="9개 지역을 탐험하고 퀴즈로 배우는 경제 학습 앱 Leren. Android용 APK를 내려받으세요.">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="referrer" content="no-referrer">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:title" content="Leren – 경제 공부, 모험처럼 가볍게">
+  <meta property="og:description" content="경제 탐험 지도를 둘러보고 퀴즈를 풀어 보세요. Leren Android 앱도 여기서 받을 수 있어요.">
+  <meta property="og:url" content="https://leren-download.pages.dev/">
+  <meta property="og:image" content="https://leren-download.pages.dev/assets/share.png">
+  <meta property="og:image:alt" content="Leren 경제 학습 앱">
+  <link rel="canonical" href="https://leren-download.pages.dev/">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="assets/regions.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- 선 아이콘은 같은 모양을 재사용하고 색은 각 버튼을 따릅니다. -->
+  <svg width="0" height="0" class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 2v13m-6-6 6 6 6-6M3 15v5a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-5"/></symbol>
+      <symbol id="i-qr" viewBox="0 0 24 24"><path d="M3 8V4q0-1 1-1h4m8 0h4q1 0 1 1v4m0 8v4q0 1-1 1h-4m-8 0H4q-1 0-1-1v-4"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 21V3m-7 7 7-7 7 7"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></symbol>
+      <symbol id="i-star" viewBox="0 0 20 20"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 0h2v5h2v2h2v2h5v2h-5v2h-2v2h-2v5H9v-5H7v-2H5v-2H0V9h5V7h2V5h2zM9 7v2H7v2h2v2h2v-2h2V9h-2V7z"/></symbol>
+    </defs>
+  </svg>
+  <header class="top">
+    <div class="wide">
+      <a class="brand" href="#intro" aria-label="Leren 처음으로"><img src="assets/icon.svg" alt="">Leren</a>
+      <nav id="nav" aria-label="주요 메뉴">
+        <a href="#intro">앱 소개</a><a href="#explore">탐험 지도</a><a class="mobile-anchor" href="#quiz">퀴즈 전투</a><a class="mobile-anchor" href="#tutor">AI 튜터</a><a href="#install">설치 방법</a>
+      </nav>
+      <a class="btn nav-download" href="#download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>다운로드</a>
+      <button class="menu" aria-label="메뉴 열기" aria-expanded="false" aria-controls="nav"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
+    </div>
+  </header>
+  <main>
+    <section id="intro" aria-labelledby="title">
+      <div class="scene">
+        <div class="hero">
+          <div class="copy">
+            <h1 id="title">경제 공부,<span class="glint"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg></span><br><em>모험처럼 <span>가볍게<svg class="swash" viewBox="0 0 180 32" aria-hidden="true"><path d="M0 29v-4h6v-3h8v-4h12v-3h15v-2h23v2h11v2h10v3h13v2h24v-2h15v-3h11v-3h10v-3h7V7h6V3h4V0h3v11h-4v4h-6v4h-8v3h-9v3h-10v3h-14v2h-27v-2H86v-2H75v-3H62v-2H37v2H24v2H12v2H6v2Z" fill="currentColor"/></svg></span></em></h1>
+            <p>퀴즈로 배우고, AI 튜터와 복습해요.</p>
+            <div class="actions">
+              <a class="btn primary" href="#download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>APK 다운로드</a>
+              <button class="btn qr-open"><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg>QR로 받기</button>
+            </div>
+            <div class="platform">Android 전용 <span>·</span> 133 MB</div>
+          </div>
+          <div class="showcase">
+            <div class="duel" aria-hidden="true">
+              <img class="hero-knight" src="assets/leren_warrior.png" alt="">
+              <span class="hero-slime"><img src="assets/slime.png" alt=""><i></i></span>
+            </div>
+            <button class="phone" aria-label="앱 화면 크게 보기" aria-haspopup="dialog">
+              <span class="display">
+                <span class="status" aria-hidden="true">12:30<svg viewBox="0 0 52 16"><path fill="currentColor" d="M0 4Q8-2 16 4L8 14ZM18 14 31 1v13ZM39 3h2V1h4v2h2v11h-8Z"/></svg></span>
+                <img src="assets/home.png" alt="Leren 홈의 오늘의 복습과 학습 메뉴">
+              </span>
+            </button>
+            <div class="guide"><img class="tutor float" src="assets/tutor-hero.png" alt=""><span class="glint"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="shortcuts">
+        <div class="wide">
+          <a href="#explore"><img src="assets/map-scroll.svg" alt="">경제 탐험</a>
+          <a href="#quiz"><img src="assets/shield.svg" alt="">퀴즈 전투</a>
+          <a href="#tutor"><img src="assets/spellbook.svg" alt="">AI 튜터</a>
+        </div>
+      </div>
+    </section>
+    <section id="explore" aria-labelledby="map-title">
+      <div class="wide atlas">
+        <div class="region-card">
+          <h2 id="map-title"><img src="assets/map-scroll.svg" alt="">경제 탐험 지도</h2>
+          <p class="total">9개 지역 <span>·</span> 45개 스테이지</p>
+          <div class="region-text" aria-live="polite" aria-atomic="true">
+            <h3 id="region-name">성장의 동굴</h3>
+            <strong id="subject">경제 기초</strong>
+            <p id="teaser">영화를 보느라 놓친 알바비도 비용일까요?</p>
+            <div class="sample"><small>학습 예시</small><b id="lesson">희소성과 기회비용</b></div>
+          </div>
+          <div class="pager"><button class="back" aria-label="이전 지역"><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></button><span><b id="region-number">01</b> / 09</span><button class="forward" aria-label="다음 지역"><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></button></div>
+        </div>
+        <div class="terrain" role="group" aria-label="지역을 선택하면 학습 주제가 바뀝니다">
+          <svg class="roads" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+            <path id="paths" d="M470 830 C460 700 510 640 470 510 M470 830 C380 910 330 754 250 814 Q221 839 150 780 C25 662 243 621 130 470 S266 314 170 150 C284 107 331 263 470 170 M470 830 C581 898 669 773 715 790 T790 780 C694 645 952 621 810 470 S920 230 770 150"/>
+            <use href="#paths"/>
+          </svg>
+          <button class="landmark" style="--x:47%;--y:83%" aria-pressed="true"><img src="assets/landmark_01.webp" alt=""><span>성장의 동굴</span></button>
+          <button class="landmark" style="--x:47%;--y:51%" aria-pressed="false"><img src="assets/landmark_02.webp" alt=""><span>활기찬 시장</span></button>
+          <button class="landmark" style="--x:15%;--y:78%" aria-pressed="false"><img src="assets/landmark_03.webp" alt=""><span>자금의 정원</span></button>
+          <button class="landmark" style="--x:13%;--y:47%" aria-pressed="false"><img src="assets/landmark_04.webp" alt=""><span>시간의 탑</span></button>
+          <button class="landmark" style="--x:17%;--y:15%" aria-pressed="false"><img src="assets/landmark_05.webp" alt=""><span>약속의 성소</span></button>
+          <button class="landmark" style="--x:47%;--y:17%" aria-pressed="false"><img src="assets/landmark_06.webp" alt=""><span>가치의 저울</span></button>
+          <button class="landmark" style="--x:79%;--y:78%" aria-pressed="false"><img src="assets/landmark_07.webp" alt=""><span>황금의 금고</span></button>
+          <button class="landmark" style="--x:81%;--y:47%" aria-pressed="false"><img src="assets/landmark_08.webp" alt=""><span>교환의 관문</span></button>
+          <button class="landmark" style="--x:77%;--y:15%" aria-pressed="false"><img src="assets/landmark_09.webp" alt=""><span>유동성의 수로</span></button>
+          <span class="player" aria-hidden="true"><i></i><img src="assets/leren_warrior.png" alt=""></span>
+        </div>
+      </div>
+    </section>
+    <section id="quiz" class="block" aria-labelledby="quiz-title">
+      <div class="intro-text">
+        <h2 id="quiz-title"><img src="assets/shield.svg" alt="">퀴즈 전투</h2>
+        <h3>함께 싸울 모험가를<br>골라 볼까요?</h3>
+        <p>퀴즈를 맞히면 몬스터의 체력이 줄어요.<br>첫 상대는 성장의 동굴에 사는 선택 슬라임이에요.</p>
+        <div class="party" role="group" aria-label="모험가 선택">
+          <button aria-pressed="true"><img src="assets/leren_warrior.png" alt="">전사</button>
+          <button aria-pressed="false"><img src="assets/leren_mage.png" alt="">마법사</button>
+          <button aria-pressed="false"><img src="assets/leren_archer.png" alt="">궁수</button>
+        </div>
+      </div>
+      <div class="game">
+        <div class="health">선택 슬라임 <strong id="hp">HP 1 / 1</strong></div>
+        <div class="arena">
+          <img id="fighter" src="assets/leren_warrior.png" alt="전사">
+          <img class="enemy" src="assets/slime.png" alt="선택 슬라임">
+          <span class="victory">스테이지 클리어!</span>
+        </div>
+        <p class="question">한 시간 동안 영화 보기와 산책 중 하나만 할 수 있어요. 무료 영화를 골랐다면 기회비용은 무엇일까요?</p>
+        <div class="answers">
+          <button><span>1</span>영화표 가격</button>
+          <button><span>2</span>산책으로 얻을 수 있었던 즐거움</button>
+        </div>
+        <div class="response" role="status"></div>
+        <button id="replay" hidden>다시 풀기</button>
+      </div>
+    </section>
+    <section id="tutor" aria-labelledby="tutor-title">
+      <div class="block">
+        <div class="intro-text">
+          <h2 id="tutor-title"><img src="assets/spellbook.svg" alt="">AI 튜터</h2>
+          <h3>헷갈리는 개념도<br>물어보면 쉬워져요</h3>
+          <p>일상 속 예시로 개념을 익히고,<br>답변에 쓰인 학습 자료도 확인해 보세요.</p>
+          <div class="topics" role="group" aria-label="대화 예시 선택">
+            <button aria-pressed="true">기회비용</button><button aria-pressed="false">화폐의 세 가지 기능</button>
+          </div>
+        </div>
+        <div class="chat">
+          <div class="speaker"><img class="tutor float" src="assets/tutor-hero.png" alt=""><b>대화 예시</b></div>
+          <div class="conversation" aria-live="polite">
+            <p id="ask"></p>
+            <div class="reply"><p id="reply"></p>
+              <details><summary><img src="assets/spellbook.svg" alt=""><span id="source"></span><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></summary><p id="excerpt"></p></details>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <!-- 버튼과 QR은 동일한 최신 빌드를 가리키며, 이전 빌드는 선택해서 열 수 있습니다. -->
+    <section id="download" aria-labelledby="release-title">
+      <div class="release-wrap">
+        <div class="release-title">
+          <h2 id="release-title">Android 다운로드</h2>
+          <div class="expedition" aria-hidden="true"><img src="assets/leren_archer.png" alt=""><img src="assets/leren_mage.png" alt=""><img src="assets/leren_warrior.png" alt=""></div>
+        </div>
+        <div class="release-panel">
+          <article class="latest" aria-labelledby="latest-name">
+            <div class="release-info">
+              <div class="identity">
+                <img src="assets/icon.svg" alt="">
+                <div>
+                  <div class="version"><h3 id="latest-name">Leren 1.0.1</h3><span class="latest-tag">최신 버전</span></div>
+                  <p class="build-data">빌드 6 <span>·</span> 2026.12.16 <span>·</span> 133 MB</p>
+                </div>
+              </div>
+              <h4>업데이트 내용</h4>
+              <ul class="changes">
+                <li>기기 권한을 확인하고 테스트 알림을 보낼 수 있어요.</li>
+                <li>AI 튜터와 나눈 대화에 직접 제목을 붙일 수 있어요.</li>
+                <li>복습이나 대화 화면에서 뒤로 가면 보던 목록으로 돌아가요.</li>
+              </ul>
+              <div class="release-buttons">
+                <a id="latest-apk" class="btn primary" href="https://expo.dev/artifacts/eas/snv4tSbr8Ep214RDIueSvlFbT8XCNDBC9c_tEmtsxcU.apk" rel="noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>APK 다운로드</a>
+              </div>
+            </div>
+            <button class="qr-open qr-tile" aria-haspopup="dialog" aria-label="최신 버전 설치 QR 크게 보기">
+              <img src="assets/Leren-v6-install.png" width="1060" height="1060" alt="">
+              <span><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg>QR로 받기</span>
+            </button>
+          </article>
+          <details class="release-list">
+            <summary>
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v5h5M3 9a9 9 0 1 1 .9 8M12 7v5l3 2"/></svg>
+              이전 버전 다운로드 <span class="count">4</span><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg>
+            </summary>
+            <div class="history">
+              <p>버전을 누르면 변경 내용을 볼 수 있어요. 최신 버전 위에 이전 버전을 설치할 수 없어요. 테스트용 다운로드 링크는 기간이 지나면 만료될 수 있어요.</p>
+            <div class="build-row">
+              <details class="build-log" name="release">
+                <summary><span class="build-heading"><b>1.0.0</b> 빌드 5</span><span class="build-data">2026.12.16 <span>·</span> 133 MB</span><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></summary>
+                <p>앱을 다시 열어도 로그인 상태가 유지되고 유사 문항을 이어서 풀 수 있어요. 알림을 설정하지 않으면 ‘시간 미설정’으로 표시돼요.</p>
+              </details>
+              <a class="get-build" rel="noreferrer" href="https://expo.dev/artifacts/eas/5oZaVrx81tn7W6GVGfAR6K59Nb5s0F-1bOAlwR9zmJI.apk" aria-label="빌드 5 APK 다운로드"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>다운로드</span></a>
+            </div>
+            <div class="build-row">
+              <details class="build-log" name="release">
+                <summary><span class="build-heading"><b>1.0.0</b> 빌드 4</span><span class="build-data">2026.12.16 <span>·</span> 133 MB</span><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></summary>
+                <p>앱 아이콘과 시작 화면을 바꾸고, AI 튜터의 추천 질문을 다듬었어요.</p>
+              </details>
+              <a class="get-build" rel="noreferrer" href="https://expo.dev/artifacts/eas/z7uGNnZrzFU-DrBBL2wJhwmCRe0Irh62UUluvwTY_ok.apk" aria-label="빌드 4 APK 다운로드"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>다운로드</span></a>
+            </div>
+            <div class="build-row">
+              <details class="build-log" name="release">
+                <summary><span class="build-heading"><b>1.0.0</b> 빌드 3</span><span class="build-data">2026.12.14 <span>·</span> 133.2 MB</span><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></summary>
+                <p>Android에서 학습 알림을 받을 수 있도록 푸시 알림을 연결했어요.</p>
+              </details>
+              <a class="get-build" rel="noreferrer" href="https://expo.dev/artifacts/eas/l2PhQZz2-05emcoA_b9AdcD7WLU7zoe_5Jwt6fonF3U.apk" aria-label="빌드 3 APK 다운로드"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>다운로드</span></a>
+            </div>
+            <div class="build-row">
+              <details class="build-log" name="release">
+                <summary><span class="build-heading"><b>1.0.0</b> 빌드 2</span><span class="build-data">2026.12.07 <span>·</span> 132.3 MB</span><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></summary>
+                <p>유사 문항을 풀고, 선택한 코스튬에 따라 달라지는 전투 효과를 볼 수 있어요.</p>
+              </details>
+              <a class="get-build" rel="noreferrer" href="https://expo.dev/artifacts/eas/iAhSrTGZxWN-j8oQOqmDcBi-mW3oX6E9lJTMx_ujtpU.apk" aria-label="빌드 2 APK 다운로드"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>다운로드</span></a>
+            </div>
+            </div>
+          </details>
+        </div>
+        <section id="install" aria-labelledby="install-title">
+          <h3 id="install-title">설치 방법</h3>
+          <ol>
+            <li>Android 기기에서 APK를 다운로드해요.</li>
+            <li>받은 파일을 열고 ‘설치’를 눌러요.</li>
+            <li>Leren을 실행하고 로그인해요.</li>
+          </ol>
+        </section>
+        <section id="faq" aria-labelledby="faq-title">
+          <h2 id="faq-title">자주 묻는 질문<span class="faq-mage" aria-hidden="true"><img src="assets/leren_mage.png" alt="" width="88" height="88"><span>?</span></span></h2>
+          <details>
+            <summary>아이폰에서도 설치할 수 있나요?</summary>
+            <p>Android용 APK만 제공해요. 아이폰에서는 <a href="#explore">탐험 지도</a>, <a href="#quiz">퀴즈 전투</a>, <a href="#tutor">AI 튜터 예시</a>를 둘러보세요.</p>
+          </details>
+          <details>
+            <summary>APK 설치가 안 되면 어떻게 하나요?</summary>
+            <p>Android 기기의 저장 공간과 다운로드 완료 여부를 확인해 주세요. 설치가 차단됐다면 기기에 표시된 안내를 확인하세요. 학교나 회사에서 설치를 제한한 기기는 관리자에게 문의해 주세요.</p>
+          </details>
+          <details>
+            <summary>새 버전을 설치할 때 기존 앱을 지워야 하나요?</summary>
+            <p>빌드 5를 사용 중이라면 기존 앱을 그대로 두고 <a href="#download">최신 APK</a>를 열어 업데이트하세요. 설치 화면에서 ‘업데이트’를 선택하면 돼요.</p>
+          </details>
+          <details>
+            <summary>학습 알림이 오지 않으면 어떻게 하나요?</summary>
+            <p>마이 → 프로필 · 설정 → 학습 알림 설정에서 앱 권한과 학습 알림 채널을 확인해 주세요. ‘등록 완료’가 표시되면 ‘테스트 알림 보내기’를 눌러 보세요. 예약 알림은 한국 시간을 기준으로 해요.</p>
+          </details>
+          <details>
+            <summary>AI 튜터의 대화 기록은 어디서 보나요?</summary>
+            <p>앱에서 ‘AI 질문’을 열고 오른쪽 위의 튜터 아이콘을 누르면 ‘나의 대화’가 열려요. 연필 버튼으로 대화 제목도 바꿀 수 있어요.</p>
+          </details>
+        </section>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wide">
+      <span class="brand"><img src="assets/icon.svg" alt="">Leren</span>
+      <a href="#faq" aria-label="자주 묻는 질문"><span class="long-label">자주 묻는 질문</span><span class="short-label">FAQ</span></a>
+      <button data-policy="privacy" aria-haspopup="dialog" aria-controls="policy">개인정보처리방침</button>
+      <button data-policy="terms" aria-haspopup="dialog" aria-controls="policy">이용약관</button>
+      <a class="to-top" href="#intro" aria-label="맨 위로"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg></a>
+    </div>
+  </footer>
+  <!-- 공개 다운로드 사이트와 로그인 후 이용하는 앱의 처리 범위를 구분합니다. -->
+  <dialog id="policy" aria-labelledby="policy-title">
+    <div class="policy-head">
+      <button class="dismiss" aria-label="안내 닫기"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      <h2 id="policy-title">개인정보처리방침</h2>
+      <div class="policy-tabs" role="group" aria-label="안내 선택">
+        <button aria-controls="privacy-content" aria-pressed="true">개인정보처리방침</button>
+        <button aria-controls="terms-content" aria-pressed="false">이용약관</button>
+      </div>
+    </div>
+    <div class="policy-scroll" tabindex="0" aria-label="안내 내용">
+      <section id="privacy-content" aria-label="개인정보처리방침">
+        <p>이 방침은 Leren 다운로드 웹사이트에 적용돼요. 설치한 앱에서 처리하는 정보도 별도로 안내해요.</p>
+        <details>
+          <summary><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2Z"/></svg>이 사이트에서 처리하는 정보</summary>
+          <p>이 사이트는 회원가입이나 로그인을 요구하지 않아요. 지도 선택, 퀴즈 답, 튜터 예시는 브라우저에서 처리하고 Leren 계정에 저장하지 않아요.</p>
+        </details>
+        <details>
+          <summary><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M8 12l3 3 5-6"/></svg>접속 기록과 다운로드</summary>
+          <p>웹사이트는 Cloudflare Pages에서 제공해요. APK를 받거나 설치 QR을 열면 Expo의 다운로드 주소로 연결돼요. 각 서비스는 페이지와 파일을 전달하고 장애 및 보안 문제를 확인하기 위해 IP 주소, 요청 정보, 브라우저 정보 등을 처리할 수 있어요.</p>
+          <p>서비스별 처리 방식은 <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noreferrer">Cloudflare 개인정보처리방침 ↗</a>과 <a href="https://expo.dev/privacy" target="_blank" rel="noreferrer">Expo 개인정보처리방침 ↗</a>에서 확인할 수 있어요.</p>
+        </details>
+        <details>
+          <summary><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/></svg>설치한 앱에서 사용하는 정보</summary>
+          <p>앱은 이메일·닉네임 등 가입 정보로 계정을 구분하고, 학습 진도와 풀이 기록, 일정, AI 튜터 대화를 저장해요. 튜터는 답변을 위해 질문, 이전 대화와 관련 학습 내용을 AI 서버에 전달해요. 질문에 연락처나 비밀번호를 입력하지 마세요.</p>
+          <p>알림 연결을 위해 앱 설치 식별자, 기기와 앱의 버전 정보, 알림 권한 상태를 서버와 동기화할 수 있어요. 알림을 허용하면 푸시 발송에 필요한 토큰도 등록해요.</p>
+        </details>
+        <details>
+          <summary><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2Z"/></svg>정보 보관과 설정 변경</summary>
+          <p>웹 체험에는 별도 분석 도구나 학습 기록용 쿠키를 사용하지 않아요. 화면에서 선택한 내용은 페이지를 새로 열면 초기화돼요. 다운로드한 APK는 기기의 파일 앱에서 삭제할 수 있어요.</p>
+          <p>설치한 앱에서는 ‘마이 → 프로필 · 설정’에서 닉네임과 학습 알림을 변경할 수 있어요. 학습 일정은 학습 달력에서 수정하거나 삭제하세요. 로그아웃해도 계정의 학습 기록은 남아요.</p>
+        </details>
+      </section>
+      <section id="terms-content" aria-label="이용약관" hidden>
+        <p>이 약관은 Leren 팀이 제공하는 웹 체험과 Android 테스트 앱 다운로드에 적용돼요.</p>
+        <details open><summary>웹에서 체험할 수 있는 기능</summary>
+          <p>회원가입 없이 지도, 퀴즈, AI 튜터의 대화 예시를 이용할 수 있어요. 튜터 답변은 미리 준비한 예시예요. 웹 체험은 앱의 학습 진도, 보상, 질문 횟수에 영향을 주지 않아요.</p>
+        </details>
+        <details><summary>테스트 버전 설치와 업데이트</summary>
+          <p>이 사이트에서는 Android용 테스트 APK를 배포해요. 기기 환경과 버전에 따라 지원 기능이 달라질 수 있어요. 새 버전이 나오면 이 페이지에서 직접 업데이트할 수 있어요.</p>
+        </details>
+        <details><summary>학습 자료와 AI 튜터 이용</summary>
+          <p>퀴즈와 튜터 답변은 경제 개념 학습용이에요. AI 답변에는 오류가 있을 수 있으니 중요한 내용은 함께 표시된 참고 자료와 대조해 주세요.</p>
+        </details>
+        <details><summary>이용 시 유의 사항</summary>
+          <p>다른 사람의 계정을 사용하거나 파일을 변조해 공식 배포본으로 공유하지 마세요. 앱 테스트나 서버 점검 중에는 일부 기능 또는 이전 버전 다운로드가 중단될 수 있어요.</p>
+        </details>
+      </section>
+      <p class="policy-date">안내 기준일 2026년 12월 16일</p>
+    </div>
+    <div class="policy-end"><button class="btn primary">닫기</button></div>
+  </dialog>
+  <dialog id="qr" aria-labelledby="qr-title">
+    <button class="dismiss" aria-label="닫기"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    <h2 id="qr-title">QR로 받기</h2>
+    <p>Android 휴대폰 카메라로 스캔하세요.</p>
+    <img src="assets/Leren-v6-install.png" width="1060" height="1060" alt="Leren APK 설치 QR 코드">
+    <p class="platform">Android 전용 <span>·</span> 133 MB</p>
+  </dialog>
+  <dialog id="gallery" aria-label="앱 화면 미리보기">
+    <button class="dismiss" aria-label="닫기"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    <div class="screens">
+      <img src="assets/home.png" alt="홈">
+      <img src="assets/map.png" alt="경제 탐험" hidden>
+      <img src="assets/quiz-before.png" alt="퀴즈 전투" hidden>
+      <img src="assets/tutor-reply.png" alt="AI 튜터" hidden>
+    </div>
+    <div class="pager"><button class="back" aria-label="이전 화면"><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></button><span aria-live="polite">홈</span><button class="forward" aria-label="다음 화면"><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></button></div>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "leren-download-checks",
+  "private": true,
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "jsqr": "1.4.0",
+    "pngjs": "7.0.0"
+  }
+}

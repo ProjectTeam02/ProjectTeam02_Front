@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="same-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Leren · 문항 관리</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <a href="#queue/1" class="brand" aria-label="Leren 검수 대기 목록">
+      <img src="/icon.svg" width="36" height="36" alt="">Leren
+    </a>
+    <strong class="product">문항 관리</strong>
+    <nav aria-label="요청 상태">
+      <a href="#queue/1" id="queue">검수 대기 <span></span></a>
+      <a href="#approved/1" id="history">검수 이력 <span></span></a>
+      <a href="#all/1" id="all">전체 요청 <span></span></a>
+    </nav>
+    <div class="identity"><img src="/leren_mage.png" width="42" height="42" alt="">관리자</div>
+  </header>
+  <noscript>문항을 검수하려면 브라우저에서 자바스크립트를 켜 주세요.</noscript>
+  <main>
+    <aside aria-labelledby="list-heading">
+      <div class="tools">
+        <div class="line">
+          <h1 id="list-heading" tabindex="-1">검수 대기</h1>
+          <button class="refresh" type="button" aria-label="목록과 문항 새로고침" title="새로고침">
+            <svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10A8.1 8.1 0 1 0 19 16M20 4v6h-6"/></svg>
+          </button>
+        </div>
+        <div class="switch" hidden>
+          <a id="approved" href="#approved/1">승인 <span></span></a>
+          <a id="rejected" href="#rejected/1">반려 <span></span></a>
+        </div>
+        <label class="search">
+          <svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
+          <input type="search" autocomplete="off" aria-label="현재 페이지에서 개념, 문항 또는 요청 번호 검색" placeholder="현재 페이지에서 검색">
+        </label>
+      </div>
+      <div id="rows" aria-label="검수 요청 목록"></div>
+      <div id="pages" aria-label="목록 페이지"></div>
+    </aside>
+    <section id="detail" aria-label="요청 상세" tabindex="-1"></section>
+  </main>
+  <dialog aria-labelledby="confirm-title" aria-describedby="confirm-info">
+    <form>
+      <h2 id="confirm-title"></h2>
+      <strong id="confirm-request"></strong>
+      <p id="confirm-info"></p>
+      <label for="comment">검수 의견 <small>필수</small></label>
+      <textarea id="comment" rows="4" required maxlength="1000" autocomplete="off" placeholder="판단의 근거를 적어 주세요." aria-describedby="counter" autofocus></textarea>
+      <small id="counter"></small>
+      <p id="failure" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" id="cancel">취소</button>
+        <button type="submit" id="confirm" class="primary" disabled>승인 확정</button>
+        <button type="button" id="recheck" class="primary" hidden>상태 다시 확인</button>
+      </div>
+    </form>
+  </dialog>
+  <div role="status" aria-live="polite" id="notice"></div>
+</body>
+</html>
